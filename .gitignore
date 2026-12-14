@@ -1,0 +1,22 @@
+.DS_Store
+.env
+.idea/
+.venv/
+.vscode/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.ipynb_checkpoints/
+build/
+dist/
+*.egg-info/
+coverage.xml
+htmlcov/
+
+# Raw downloads and anything personal (for example an exported browser
+# history) stay on the local machine and are never committed.
+data/raw/*
+!data/raw/.gitkeep
+data/local/*
+!data/local/.gitkeep

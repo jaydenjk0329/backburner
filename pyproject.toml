@@ -1,0 +1,54 @@
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[project]
+name = "backburner"
+version = "0.1.0"
+description = "From-scratch NumPy machine learning for deciding what to act on now and what can wait."
+readme = "README.md"
+requires-python = ">=3.11"
+license = { file = "LICENSE" }
+authors = [{ name = "Jayden Kim" }]
+dependencies = [
+    "numpy>=2.0",
+    "pandas>=2.2",
+    "pyarrow>=17",
+    "matplotlib>=3.9",
+]
+
+[dependency-groups]
+# Everything needed to run tests, lint, and execute the example notebooks.
+# scikit-learn is a *reference* used only in tests and clearly labeled notebook
+# comparisons; nothing under src/ imports it.
+dev = [
+    "ipykernel>=6.29",
+    "jupyterlab>=4.2",
+    "nbclient>=0.10",
+    "nbformat>=5.10",
+    "pytest>=8.3",
+    "ruff>=0.9",
+    "scikit-learn>=1.5",
+]
+# Only needed to rebuild data/processed/ from the raw 31 GB flight CSV.
+data = [
+    "polars>=1.0",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/backburner"]
+
+[tool.pytest.ini_options]
+addopts = "-ra"
+testpaths = ["tests"]
+markers = [
+    "notebooks: executes every example notebook from a clean kernel (slow)",
+]
+
+[tool.ruff]
+line-length = 88
+target-version = "py311"
+extend-exclude = ["*.ipynb"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM", "NPY"]
