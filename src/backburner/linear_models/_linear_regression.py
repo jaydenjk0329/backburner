@@ -200,12 +200,15 @@ class LinearRegression(BaseEstimator, RegressorMixin):
         converged = False
         n_iter = 0
         for n_iter in range(1, self.max_iter + 1):  # noqa: B007
-            residual = y - X @ coef - intercept
-            grad_coef = -(X.T @ residual) / n_samples + self.alpha * coef
-            coef = coef - self.learning_rate * grad_coef
-            if self.fit_intercept:
-                intercept = intercept + self.learning_rate * residual.mean()
-            loss = self._objective(X, y, coef, intercept)
+            # A diverging run overflows before it is caught below; the
+            # explicit finiteness check replaces NumPy's overflow warnings.
+            with np.errstate(over="ignore", invalid="ignore"):
+                residual = y - X @ coef - intercept
+                grad_coef = -(X.T @ residual) / n_samples + self.alpha * coef
+                coef = coef - self.learning_rate * grad_coef
+                if self.fit_intercept:
+                    intercept = intercept + self.learning_rate * residual.mean()
+                loss = self._objective(X, y, coef, intercept)
             if not np.isfinite(loss):
                 raise FloatingPointError(
                     "Gradient descent diverged (objective is not finite). "
