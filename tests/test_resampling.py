@@ -44,6 +44,34 @@ def test_cluster_bootstrap_is_wider_when_rows_are_duplicated() -> None:
     assert grouped.estimate == naive.estimate
 
 
+def test_cluster_bootstrap_resamples_whole_groups_of_unequal_size() -> None:
+    # Groups of sizes 1, 2 and 3, given in scrambled row order. Each row's
+    # "prediction" is its own group size, and y is 0, so a resample's MAE is
+    # the size-weighted mean group size of the drawn groups. Every resample
+    # must therefore consist of complete groups: its total |error| must be a
+    # sum of squares of group sizes drawn (1, 4 or 9 per drawn group).
+    groups = np.array(["c", "a", "c", "b", "c", "b"])
+    size = np.array([3.0, 1.0, 3.0, 2.0, 3.0, 2.0])
+    seen: list[tuple[float, int]] = []
+
+    def record(y_true: np.ndarray, y_pred: np.ndarray) -> float:
+        seen.append((float(np.abs(y_pred - y_true).sum()), y_true.size))
+        return float(np.mean(np.abs(y_pred - y_true)))
+
+    bootstrap_metric(
+        record, np.zeros(6), size, groups=groups, n_resamples=200, random_state=0
+    )
+    resamples = seen[:-1]  # the last call is the full-sample estimate
+    allowed_totals = {
+        a + b + c for a in (1, 4, 9) for b in (1, 4, 9) for c in (1, 4, 9)
+    }
+    assert {total for total, _ in resamples} <= allowed_totals
+    # Row counts vary because groups differ in size (3 rows up to 9 rows).
+    assert {n for _, n in resamples} <= set(range(3, 10))
+    assert len({n for _, n in resamples}) > 1
+    assert seen[-1] == (14.0, 6)
+
+
 def test_seed_makes_it_reproducible_and_str_is_readable() -> None:
     rng = np.random.default_rng(5)
     y, p = rng.normal(size=100), rng.normal(size=100)
