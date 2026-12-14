@@ -24,11 +24,14 @@ import pandas as pd
 from backburner.datasets._paths import processed_path
 
 __all__ = [
+    "FARE_BINARY_FEATURES",
     "FARE_CATEGORICAL_FEATURES",
+    "FARE_MARKET_FEATURES",
     "FARE_NUMERIC_FEATURES",
     "WAIT_CATEGORICAL_FEATURES",
     "WAIT_NUMERIC_FEATURES",
     "DatasetSplits",
+    "add_market_context",
     "fill_distance_from_training_routes",
     "load_fare_splits",
     "load_flight_itineraries",
@@ -54,6 +57,12 @@ FARE_CATEGORICAL_FEATURES: list[str] = [
     "startingAirport",
     "destinationAirport",
 ]
+#: The 0/1 members of ``FARE_NUMERIC_FEATURES``. Linear models can pass these
+#: through unscaled so a weight reads as the effect of switching the flag on.
+FARE_BINARY_FEATURES: list[str] = ["is_basic_economy", "is_weekend_flight"]
+#: What tickets for the same trip cost on the most recent earlier search day.
+#: Strictly past information, so it never contains the ticket being priced.
+FARE_MARKET_FEATURES: list[str] = ["market_median_fare", "market_min_fare"]
 
 WAIT_NUMERIC_FEATURES: list[str] = [
     "min_fare",
@@ -200,6 +209,85 @@ def make_fare_table(itineraries: pd.DataFrame) -> pd.DataFrame:
         *FARE_CATEGORICAL_FEATURES,
     ]
     return table[keep].reset_index(drop=True)
+
+
+def add_market_context(
+    fare_table: pd.DataFrame,
+    route_days: pd.DataFrame,
+    max_age_days: int = 7,
+) -> pd.DataFrame:
+    """Attach the recent price level of each ticket's trip.
+
+    For a ticket seen on search day :math:`t`, look up the route-day panel
+    for the same route and flight date on the most recent search day
+    :math:`s` with :math:`t - \\text{max\\_age\\_days} \\le s < t` and attach
+    that day's median and cheapest fare. The strict inequality matters: the
+    panel row for day :math:`t` itself was computed from tickets that include
+    the one being priced, so using it would leak part of the target.
+
+    Tickets with no panel row in that window (the first day a flight date was
+    listed, or after a gap in collection) are dropped and counted in
+    ``attrs["n_without_market_context"]``.
+
+    Parameters
+    ----------
+    fare_table : pandas.DataFrame
+        Output of :func:`make_fare_table`.
+    route_days : pandas.DataFrame
+        Output of :func:`load_flight_route_days`.
+    max_age_days : int, default=7
+        Oldest earlier search day that may supply the context.
+
+    Returns
+    -------
+    pandas.DataFrame
+        ``fare_table`` rows that have context, plus the columns in
+        ``FARE_MARKET_FEATURES`` and ``market_age_days`` (how many days old
+        the context is; always between 1 and ``max_age_days``).
+
+    Raises
+    ------
+    ValueError
+        If ``max_age_days`` is not a positive integer or a column is missing.
+    """
+    if not isinstance(max_age_days, (int, np.integer)) or max_age_days < 1:
+        raise ValueError(
+            f"max_age_days must be a positive integer; got {max_age_days!r}."
+        )
+    trip = ["startingAirport", "destinationAirport", "flightDate"]
+    _require_columns(fare_table, {*trip, "searchDate"})
+    _require_columns(route_days, {*trip, "searchDate", "median_fare", "min_fare"})
+
+    left = fare_table.copy()
+    right = route_days[[*trip, "searchDate", "median_fare", "min_fare"]].rename(
+        columns={"median_fare": "market_median_fare", "min_fare": "market_min_fare"}
+    )
+    # merge_asof needs identical dtypes on the ordering key and both frames
+    # sorted by it.
+    for frame in (left, right):
+        for column in ("searchDate", "flightDate"):
+            frame[column] = frame[column].astype("datetime64[ns]")
+    right = right.assign(market_date=right["searchDate"]).sort_values("searchDate")
+    left = left.assign(_row=np.arange(len(left))).sort_values("searchDate")
+
+    merged = pd.merge_asof(
+        left,
+        right,
+        on="searchDate",
+        by=trip,
+        direction="backward",
+        allow_exact_matches=False,  # strictly earlier search days only
+        tolerance=pd.Timedelta(days=max_age_days),
+    )
+    merged = merged.sort_values("_row").drop(columns="_row")
+    has_context = merged["market_median_fare"].notna()
+    result = merged[has_context].copy()
+    result["market_age_days"] = (result["searchDate"] - result["market_date"]).dt.days
+    for column in FARE_MARKET_FEATURES:
+        result[column] = result[column].astype(float)
+    result = result.drop(columns="market_date").reset_index(drop=True)
+    result.attrs["n_without_market_context"] = int((~has_context).sum())
+    return result
 
 
 def make_wait_table(
@@ -492,7 +580,10 @@ def load_fare_splits(
     DatasetSplits
         Frames with no missing values in the feature columns.
     """
-    table = make_fare_table(load_flight_itineraries())
+    table = add_market_context(
+        make_fare_table(load_flight_itineraries()), load_flight_route_days()
+    )
+    n_dropped = table.attrs["n_without_market_context"]
     splits = split_by_date(
         table,
         "flightDate",
@@ -505,7 +596,11 @@ def load_fare_splits(
     valid = _subsample(splits.valid, max_eval_rows, random_state + 1)
     test = _subsample(splits.test, max_eval_rows, random_state + 2)
     train, valid, test = fill_distance_from_training_routes(train, valid, test)
-    return DatasetSplits(train, valid, test, splits.description)
+    description = (
+        f"{splits.description} {n_dropped:,} ticket rows with no earlier price "
+        "for the same trip in the previous 7 days were removed before splitting."
+    )
+    return DatasetSplits(train, valid, test, description)
 
 
 def load_wait_splits(
