@@ -1,0 +1,47 @@
+[
+  {
+    "model": "Baseline: overall median",
+    "notebook": "01",
+    "features": "none",
+    "n_test": 15000,
+    "mae": 150.54211666666666,
+    "rmse": 191.95805281041658,
+    "r2": -0.0805752093111951
+  },
+  {
+    "model": "Baseline: route median",
+    "notebook": "01",
+    "features": "route",
+    "n_test": 15000,
+    "mae": 141.71013500000004,
+    "rmse": 188.51489313322614,
+    "r2": -0.042158224784371034
+  },
+  {
+    "model": "Baseline: yesterday's trip median",
+    "notebook": "01",
+    "features": "market",
+    "n_test": 15000,
+    "mae": 82.36328018474325,
+    "rmse": 142.06701419918923,
+    "r2": 0.40812658403375834
+  },
+  {
+    "model": "Linear regression",
+    "notebook": "01",
+    "features": "ticket only",
+    "n_test": 15000,
+    "mae": 105.32764373392851,
+    "rmse": 153.37935620214475,
+    "r2": 0.3101158789556693
+  },
+  {
+    "model": "Linear regression",
+    "notebook": "01",
+    "features": "ticket + market",
+    "n_test": 15000,
+    "mae": 70.88813774097906,
+    "rmse": 121.6105096268199,
+    "r2": 0.5663048706046862
+  }
+]
