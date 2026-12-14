@@ -12,9 +12,11 @@ import pytest
 
 from backburner.datasets import (
     FARE_CATEGORICAL_FEATURES,
+    FARE_MARKET_FEATURES,
     FARE_NUMERIC_FEATURES,
     WAIT_CATEGORICAL_FEATURES,
     WAIT_NUMERIC_FEATURES,
+    add_market_context,
     fill_distance_from_training_routes,
     load_fare_splits,
     load_flight_itineraries,
@@ -209,6 +211,52 @@ def test_make_fare_table_features_and_leakage_guard() -> None:
         make_fare_table(itineraries)
 
 
+def _ticket(search: str, flight: str = "2022-06-30") -> dict:
+    return {
+        "legId": "a",
+        "searchDate": pd.Timestamp(search),
+        "flightDate": pd.Timestamp(flight),
+        "startingAirport": "ATL",
+        "destinationAirport": "BOS",
+        "totalFare": 500.0,
+    }
+
+
+def test_market_context_uses_the_most_recent_strictly_earlier_day() -> None:
+    panel = _route_days({"2022-06-01": 100.0, "2022-06-03": 110.0, "2022-06-10": 999.0})
+    tickets = pd.DataFrame(
+        [
+            _ticket(
+                "2022-06-10"
+            ),  # panel has 06-10 itself (must NOT be used) and 06-03
+            _ticket("2022-06-02"),  # previous day 06-01
+            _ticket("2022-06-01"),  # nothing earlier -> dropped
+            _ticket("2022-06-20"),  # nearest earlier day is 10 days old -> dropped
+        ]
+    )
+    out = add_market_context(tickets, panel)
+    assert out["searchDate"].dt.strftime("%m-%d").tolist() == ["06-10", "06-02"]
+    assert out["market_min_fare"].tolist() == [110.0, 100.0]
+    assert out["market_median_fare"].tolist() == [220.0, 200.0]
+    assert out["market_age_days"].tolist() == [7, 1]
+    assert out.attrs["n_without_market_context"] == 2
+    # A wider window rescues the 06-20 ticket, using 06-10 (10 days earlier).
+    wide = add_market_context(tickets, panel, max_age_days=10)
+    assert (
+        wide.loc[wide["searchDate"] == "2022-06-20", "market_min_fare"].item() == 999.0
+    )
+
+
+def test_market_context_never_crosses_trips() -> None:
+    panel = _route_days({"2022-06-01": 100.0})
+    other_flight = pd.DataFrame([_ticket("2022-06-02", flight="2022-07-15")])
+    other_route = pd.DataFrame([{**_ticket("2022-06-02"), "destinationAirport": "LAX"}])
+    assert add_market_context(other_flight, panel).empty
+    assert add_market_context(other_route, panel).empty
+    with pytest.raises(ValueError, match="max_age_days"):
+        add_market_context(other_route, panel, max_age_days=0)
+
+
 def test_processed_path_reports_missing_file() -> None:
     with pytest.raises(FileNotFoundError, match="data/README.md"):
         processed_path("does_not_exist.parquet")
@@ -239,9 +287,16 @@ def test_itinerary_sample_contract() -> None:
 
 def test_fare_splits_respect_boundaries_and_have_no_missing_features() -> None:
     splits = load_fare_splits()
-    features = [*FARE_NUMERIC_FEATURES, *FARE_CATEGORICAL_FEATURES]
+    features = [
+        *FARE_NUMERIC_FEATURES,
+        *FARE_CATEGORICAL_FEATURES,
+        *FARE_MARKET_FEATURES,
+    ]
     for part in (splits.train, splits.valid, splits.test):
         assert not part[features].isna().any().any()
+        # Market context is always from an earlier day, at most a week old.
+        assert part["market_age_days"].between(1, 7).all()
+        assert (part["market_min_fare"] <= part["market_median_fare"]).all()
     assert splits.train["flightDate"].max() < splits.valid["flightDate"].min()
     assert splits.valid["flightDate"].max() < splits.test["flightDate"].min()
     # No itinerary-and-flight-day pair is scored after being trained on.
