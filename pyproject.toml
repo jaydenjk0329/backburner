@@ -24,6 +24,7 @@ dependencies = [
 dev = [
     "ipykernel>=6.29",
     "jupyterlab>=4.2",
+    "jupytext>=1.16",
     "nbclient>=0.10",
     "nbformat>=5.10",
     "pytest>=8.3",
@@ -39,7 +40,8 @@ data = [
 packages = ["src/backburner"]
 
 [tool.pytest.ini_options]
-addopts = "-ra"
+# Executing every notebook is slow; run it explicitly with `pytest -m notebooks`.
+addopts = "-ra -m 'not notebooks'"
 testpaths = ["tests"]
 markers = [
     "notebooks: executes every example notebook from a clean kernel (slow)",
@@ -52,3 +54,9 @@ extend-exclude = ["*.ipynb"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "SIM", "NPY"]
+
+[tool.ruff.lint.per-file-ignores]
+# Notebook sources: a bare expression at the end of a cell displays its value
+# (B018), a reference-library import may sit in its own labeled cell (E402),
+# and long table rows or URLs in markdown comments are not wrapped (E501).
+"examples/_src/*.py" = ["B018", "E402", "E501"]
