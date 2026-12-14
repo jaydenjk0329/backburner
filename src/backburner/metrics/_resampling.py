@@ -139,9 +139,13 @@ def bootstrap_metric(
             rows = drawn
         else:
             order, starts, counts = members
-            rows = np.concatenate(
-                [order[starts[g] : starts[g] + counts[g]] for g in drawn]
-            )
+            # Expand the drawn groups to row positions without a Python loop:
+            # each drawn group g contributes the consecutive positions
+            # starts[g], ..., starts[g] + counts[g] - 1 of `order`.
+            lengths = counts[drawn]
+            ends = np.cumsum(lengths)
+            within_group = np.arange(ends[-1]) - np.repeat(ends - lengths, lengths)
+            rows = order[np.repeat(starts[drawn], lengths) + within_group]
         try:
             value = float(metric(true[rows], pred[rows]))
         except ValueError:
