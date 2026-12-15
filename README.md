@@ -68,7 +68,7 @@ teaching sections, imports from `src/`, and re-executes cleanly.
 ```
 src/backburner/
 ├── linear_models/      # LinearRegression, LogisticRegression
-├── neural_networks/    # MLPClassifier (taught in 05); MLPRegressor tested only
+├── neural_networks/    # MLPClassifier + MLPRegressor (both taught in 05)
 ├── neighbors/          # KNeighborsClassifier, KNeighborsRegressor
 ├── trees/              # DecisionTreeClassifier, DecisionTreeRegressor
 ├── ensembles/          # RandomForest*, AdaBoostClassifier, GradientBoosting*
@@ -99,7 +99,7 @@ one notebook that imports it from the package:
 | --- | --- | --- |
 | Linear regression | `linear_models.LinearRegression` | `01_fare_estimate_linear_regression` |
 | Logistic regression | `linear_models.LogisticRegression` | `03_fare_rise_logistic_regression` |
-| Neural network | `neural_networks.MLPClassifier` (regressor exists + unit-tested) | `05_fare_rise_neural_network` |
+| Neural network | `neural_networks.MLPClassifier` + `MLPRegressor` | `05_fare_rise_neural_network` |
 | K-nearest neighbors | `neighbors.KNeighborsRegressor` / `Classifier` | `02_…` (regressor), `06_…` (classifier) |
 | Classification & regression trees | `trees.DecisionTreeClassifier` / `Regressor` | `04_…` (class.), `02_…` (reg.) |
 | Random forests | `ensembles.RandomForestClassifier` / `Regressor` | `04_…` / `02_…` |
@@ -179,11 +179,22 @@ accuracy; notebooks interpret that failure mode explicitly.
 - `GradientBoostingClassifier` is binary only.
 - Page “urgency” is a user-stated type policy, not a learned personal label.
 
-## Optional product stretch (beyond the core rubric)
+## Collaboration (rubric §7)
 
-Ship/kill criteria and failed bets: [`PRODUCT.md`](PRODUCT.md),
-[`IMPOSSIBLE.md`](IMPOSSIBLE.md). Offline ops snapshot:
-[`examples/product_dashboard.html`](examples/product_dashboard.html).
+Single-author pull-request workflow, self-review checklist, and PR history:
+[`docs/COLLABORATION.md`](docs/COLLABORATION.md). Attribution and AI-tool
+disclosure: [`NOTICE.md`](NOTICE.md).
+
+## Development
+
+See [`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md) and
+[`docs/NOTEBOOK_GUIDE.md`](docs/NOTEBOOK_GUIDE.md).
+
+## Optional product stretch (not graded as the algorithm package)
+
+The triage CLI, offline eval gates, and local web UI reuse the same `src/`
+estimators. They are **extra**. Graders can ignore them; the rubric
+deliverable is the package, notebooks, tests, CI, and documentation above.
 
 ```bash
 uv run backburner triage    # ranked backlog CLI
@@ -191,10 +202,6 @@ uv run backburner eval      # KEEP ranking / KILL booking-policy gates
 uv run backburner serve     # local web UI → http://127.0.0.1:8765/
 ```
 
-Design reference for the UI: [`docs/backburner-triage-ui.jpg`](docs/backburner-triage-ui.jpg).
-
-## Development
-
-See [`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md) and
-[`docs/NOTEBOOK_GUIDE.md`](docs/NOTEBOOK_GUIDE.md). Attribution:
-[`NOTICE.md`](NOTICE.md).
+Details: [`PRODUCT.md`](PRODUCT.md), [`IMPOSSIBLE.md`](IMPOSSIBLE.md),
+[`examples/product_dashboard.html`](examples/product_dashboard.html),
+[`docs/backburner-triage-ui.jpg`](docs/backburner-triage-ui.jpg).

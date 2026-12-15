@@ -47,6 +47,7 @@ import warnings
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
+from IPython.display import display
 
 from backburner.datasets import (
     WAIT_CATEGORICAL_FEATURES,
@@ -729,6 +730,74 @@ valid_summary
 # ROC AUC and most beat it on log-loss. Gradient boosting leads on both
 # (AUC 0.785, log-loss 0.566). AdaBoost trails on log-loss (0.625) despite
 # competitive AUC, consistent with its uncalibrated probability map.
+
+# %% [markdown]
+# ### 6.7 Reference comparison against scikit-learn
+#
+# **This cell is a reference comparison only.** No number reported elsewhere
+# in the notebook comes from scikit-learn. It checks that a shallow tree and a
+# small forest from `backburner` land near scikit-learn on the same rows.
+
+# %%
+# REFERENCE COMPARISON (scikit-learn). Not used for any reported result.
+from sklearn.ensemble import RandomForestClassifier as SklearnForest
+from sklearn.tree import DecisionTreeClassifier as SklearnTree
+
+tree_params = dict(
+    max_depth=int(tree.get_depth()),
+    min_samples_leaf=tree.min_samples_leaf,
+    random_state=0,
+)
+forest_params = dict(
+    n_estimators=50,
+    max_depth=12,
+    min_samples_leaf=20,
+    max_features="sqrt",
+    random_state=0,
+)
+ours_tree = DecisionTreeClassifier(**tree_params).fit(X_tree["train"], y["train"])
+sk_tree = SklearnTree(**tree_params).fit(X_tree["train"], y["train"])
+ours_forest = RandomForestClassifier(**forest_params).fit(X_tree["train"], y["train"])
+sk_forest = SklearnForest(**forest_params, n_jobs=1).fit(X_tree["train"], y["train"])
+
+ref_tree_forest = pd.DataFrame(
+    {
+        "Decision tree": {
+            "max |P(rise) difference| (valid)": float(
+                np.abs(
+                    ours_tree.predict_proba(X_tree["valid"])[:, 1]
+                    - sk_tree.predict_proba(X_tree["valid"])[:, 1]
+                ).max()
+            ),
+            "our leaves": int(ours_tree.get_n_leaves()),
+            "sklearn leaves": int(sk_tree.get_n_leaves()),
+        },
+        "Random forest (50 trees)": {
+            "max |P(rise) difference| (valid)": float(
+                np.abs(
+                    ours_forest.predict_proba(X_tree["valid"])[:, 1]
+                    - sk_forest.predict_proba(X_tree["valid"])[:, 1]
+                ).max()
+            ),
+            "our valid ROC AUC": roc_auc_score(
+                y["valid"], ours_forest.predict_proba(X_tree["valid"])[:, 1]
+            ),
+            "sklearn valid ROC AUC": roc_auc_score(
+                y["valid"], sk_forest.predict_proba(X_tree["valid"])[:, 1]
+            ),
+        },
+    }
+).T
+with pd.option_context("display.float_format", "{:.4f}".format):
+    display(ref_tree_forest)
+
+# %% [markdown]
+# The shallow tree matches scikit-learn exactly on this run (**16** leaves,
+# max $|P(\mathrm{rise})|$ gap **0** on validation). A 50-tree forest with
+# shared hyperparameters stays close on ranking (validation ROC AUC **0.787**
+# ours vs **0.785** sklearn) while pointwise probabilities can still differ
+# (max gap **0.15**) from bootstrap sampling and tie-breaking. None of these
+# reference numbers feed a reported threshold or dollar figure above.
 
 # %% [markdown]
 # ## 7. Evaluation

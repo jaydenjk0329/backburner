@@ -71,9 +71,11 @@ from backburner.metrics import (
     brier_score,
     calibration_curve,
     log_loss,
+    mean_absolute_error,
+    r2_score,
     roc_auc_score,
 )
-from backburner.neural_networks import MLPClassifier
+from backburner.neural_networks import MLPClassifier, MLPRegressor
 from backburner.plotting import model_color, role_color, use_style
 from backburner.preprocessing import TabularPreprocessor
 from backburner.reporting import save_records
@@ -308,7 +310,9 @@ print(f"Smallest cell: {int(count.min().min())} trips")
 # logistic regression. The hidden units are features the model invents for
 # itself: "close to departure **and** the fare just dropped" can become one
 # unit. With no hidden layer the model is exactly multinomial logistic
-# regression.
+# regression. The package ships both `MLPClassifier` (softmax /
+# cross-entropy; the booking model below) and `MLPRegressor` (linear output /
+# squared loss; section 6.7 on `fare_change`).
 #
 # **Notation.** A network with $L$ layers has weight matrices
 # $W_1, \dots, W_L$ and bias vectors $b_1, \dots, b_L$. $W_l$ has shape
@@ -864,6 +868,170 @@ with pd.option_context("display.float_format", "{:.4f}".format):
 # \$0.08) against \$0.70 for logistic regression at threshold 0.38. Seed
 # noise is small on ranking metrics but still comparable to the extra saving
 # on August—a warning that dollar gains on validation may not repeat.
+
+# %% [markdown]
+# ### 6.7 Same backprop as a regressor on `fare_change`
+#
+# The package also exposes `MLPRegressor`: identical forward/backward passes,
+# Adam/SGD loop and early stopping, but a linear output and squared loss
+# instead of softmax cross-entropy. The continuous outcome already in the
+# wait table is `fare_change` $= \texttt{future\_min\_fare}/\texttt{min\_fare}
+# - 1$. Predicting that relative change is a different question from ranking
+# rises, and the numbers below are **not** used for the booking threshold;
+# they only show that the regression path trains and generalizes on the same
+# features.
+
+# %%
+y_change = {
+    name: part["fare_change"].to_numpy(dtype=float) for name, part in PARTS.items()
+}
+mean_change = float(y_change["train"].mean())
+regressor = MLPRegressor(
+    hidden_layer_sizes=(32,),
+    alpha=1e-4,
+    solver="adam",
+    learning_rate=1e-3,
+    batch_size=256,
+    max_epochs=40,
+    early_stopping=True,
+    validation_fraction=0.1,
+    n_iter_no_change=8,
+    random_state=0,
+).fit(X["train"], y_change["train"])
+pred_change = {
+    name: regressor.predict(X[name]).ravel() for name in ("train", "valid", "test")
+}
+reg_rows = {
+    split: {
+        "MAE, MLPRegressor": mean_absolute_error(y_change[split], pred_change[split]),
+        "MAE, train-mean baseline": mean_absolute_error(
+            y_change[split], np.full_like(y_change[split], mean_change)
+        ),
+        "R², MLPRegressor": r2_score(y_change[split], pred_change[split]),
+    }
+    for split in ("train", "valid", "test")
+}
+print(
+    f"MLPRegressor stopped after {regressor.n_epochs_} epochs "
+    f"({regressor.n_layers_} layers, {sum(W.size for W in regressor.coefs_)} weights)."
+)
+pd.DataFrame(reg_rows).T
+
+# %% [markdown]
+# On the same standardized wait features, a 32-unit `MLPRegressor` (stopped
+# after 40 epochs, 1,440 weights) beats the constant train-mean guess of
+# `fare_change` on every split: validation MAE **0.212** vs baseline **0.238**,
+# test MAE **0.220** vs **0.245**, with $R^2$ **0.42 / 0.31 / 0.29** on
+# train / valid / test. Absolute errors are still large relative to typical
+# fare moves, so this is evidence that squared-loss backprop runs
+# correctly—not a claim that continuous fare-change forecasting is solved.
+# The booking decision in section 7 continues to use the **classifier**.
+
+# %% [markdown]
+# ### 6.8 Reference comparison against scikit-learn
+#
+# **This cell is a reference comparison only.** No number reported elsewhere
+# in the notebook comes from scikit-learn. It checks that a small
+# `MLPClassifier` and `MLPRegressor` trained with full-batch SGD land near
+# scikit-learn's MLP on the same rows and hyperparameters.
+
+# %%
+# REFERENCE COMPARISON (scikit-learn). Not used for any reported result.
+import warnings
+
+from sklearn.neural_network import MLPClassifier as SklearnMLPClassifier
+from sklearn.neural_network import MLPRegressor as SklearnMLPRegressor
+
+REF = dict(
+    hidden_layer_sizes=(16,),
+    activation="relu",
+    solver="sgd",
+    alpha=1e-4,
+    learning_rate_init=0.05,
+    momentum=0.0,
+    batch_size=len(y["train"]),
+    max_iter=80,
+    tol=0.0,
+    random_state=0,
+)
+with warnings.catch_warnings():
+    warnings.simplefilter("ignore")
+    ours_clf = MLPClassifier(
+        hidden_layer_sizes=(16,),
+        activation="relu",
+        solver="sgd",
+        alpha=1e-4,
+        learning_rate=0.05,
+        momentum=0.0,
+        batch_size=len(y["train"]),
+        max_epochs=80,
+        tol=0.0,
+        early_stopping=False,
+        shuffle=False,
+        random_state=0,
+    ).fit(X["train"], y["train"])
+    sk_clf = SklearnMLPClassifier(**REF).fit(X["train"], y["train"])
+    ours_reg = MLPRegressor(
+        hidden_layer_sizes=(16,),
+        activation="relu",
+        solver="sgd",
+        alpha=1e-4,
+        learning_rate=0.05,
+        momentum=0.0,
+        batch_size=len(y_change["train"]),
+        max_epochs=80,
+        tol=0.0,
+        early_stopping=False,
+        shuffle=False,
+        random_state=0,
+    ).fit(X["train"], y_change["train"])
+    sk_reg = SklearnMLPRegressor(**REF).fit(X["train"], y_change["train"])
+
+ref_check = pd.DataFrame(
+    {
+        "MLPClassifier": {
+            "max |P(rise) difference| (valid)": float(
+                np.abs(
+                    ours_clf.predict_proba(X["valid"])[:, 1]
+                    - sk_clf.predict_proba(X["valid"])[:, 1]
+                ).max()
+            ),
+            "our valid log-loss": log_loss(
+                y["valid"], ours_clf.predict_proba(X["valid"])[:, 1]
+            ),
+            "sklearn valid log-loss": log_loss(
+                y["valid"], sk_clf.predict_proba(X["valid"])[:, 1]
+            ),
+        },
+        "MLPRegressor": {
+            "max |prediction difference| (valid)": float(
+                np.abs(
+                    ours_reg.predict(X["valid"]).ravel()
+                    - sk_reg.predict(X["valid"]).ravel()
+                ).max()
+            ),
+            "our valid MAE": mean_absolute_error(
+                y_change["valid"], ours_reg.predict(X["valid"]).ravel()
+            ),
+            "sklearn valid MAE": mean_absolute_error(
+                y_change["valid"], sk_reg.predict(X["valid"]).ravel()
+            ),
+        },
+    }
+).T
+with pd.option_context("display.float_format", "{:.4f}".format):
+    display(ref_check)
+
+# %% [markdown]
+# Full-batch SGD on a 16-unit net does **not** match scikit-learn
+# digit-for-digit: the largest absolute gap in validation $P(\mathrm{rise})$
+# is **0.67**, because He/Glorot init scales and the $\alpha$ penalty
+# convention differ (documented on `MLPClassifier`). Still, both classifiers
+# land in the same log-loss band on August rows (**0.654** ours vs **0.670**
+# sklearn) and both regressors land in the same MAE band (**0.311** vs
+# **0.306**) even when individual predictions diverge. The finite-difference
+# check in 6.2 already verified gradients; this cell only confirms that the
+# public estimators are in the same operating regime as a trusted MLP API.
 
 # %% [markdown]
 # ## 7. Evaluation

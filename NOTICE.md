@@ -1,5 +1,21 @@
 # Notices and attribution
 
+## Authorship and tools
+
+**Author.** Jayden Kim (Rice CMOR 438 / INDE 577 final project).
+
+**AI-assisted development.** Coding assistants were used for drafting,
+refactoring, and mechanical edits under the author's direction. Every
+algorithm under `src/backburner/`, every teaching notebook under `examples/`,
+and every test was reviewed, executed, and accepted by the author. The
+numerical claims in notebooks come from executed outputs, not from unchecked
+model text. Assistants did not supply scikit-learn wrappers in place of the
+from-scratch NumPy implementations.
+
+**Collaboration.** This is a single-author repository. Pull-request
+self-reviews follow [`docs/COLLABORATION.md`](docs/COLLABORATION.md), matching
+the course rule that a sole author reviews their own work.
+
 ## Course starter template
 
 This project was built for Rice University CMOR 438 / INDE 577 (Data Science
