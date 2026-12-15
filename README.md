@@ -1,65 +1,23 @@
 # Backburner
 
-**Product:** Triage a mixed backlog (open flight searches and saved pages) so the
-top of the list captures waiting cost—not a vanity leaderboard of model accuracy.
+From-scratch NumPy machine learning for deciding **what to act on now** and
+**what can wait**. Final project for Rice CMOR 438 / INDE 577
+([course site](https://randyrdavila.github.io/Data-Science-Machine-Learning-Fall-2026/index.html)).
 
-Ship and kill criteria, review dates (ship **2026-12-15**, kill review **2027-01-15**),
-and what we refuse to promise are in [`PRODUCT.md`](PRODUCT.md). Failed bets and
-retry conditions are in [`IMPOSSIBLE.md`](IMPOSSIBLE.md). An offline ops snapshot
-is [`examples/product_dashboard.html`](examples/product_dashboard.html) (open in a browser).
+**Scientific / practical goal.** A student with open flight searches and saved
+pages needs honest triage: estimate fares, score whether a fare is likely to
+rise, classify pages, cluster related reads, and rank a backlog by measurable
+waiting cost—without pretending that a model that loses to “book now” in
+dollars is good advice.
 
-```bash
-uv run backburner triage   # ranked backlog (CLI; see PRODUCT.md)
-uv run backburner eval    # product gates vs examples/results/*.json
-uv run backburner serve   # local web UI (see below)
-```
+Estimators live under `src/backburner/`. Teaching notebooks under `examples/`
+import those estimators; they do not redefine them. Optional product surfaces
+(`backburner triage` / `eval` / `serve`) sit on top of the same package and
+are **stretch**, not a substitute for the rubric items below.
 
-### Web UI
+Repository: https://github.com/jaydenjk0329/backburner
 
-The thin product shell is a stdlib HTTP server backed by the same triage and
-eval pipelines as the CLI. First load fits the fare-rise logistic on a
-subsample (defaults 20,000 train / 8,000 eval rows for a snappier UI; override
-with `--max-train` / `--max-test`). Open the URL printed in the terminal.
-
-```bash
-uv run backburner serve
-# → http://127.0.0.1:8765/
-```
-
-Layout and copy follow [`docs/backburner-triage-ui.jpg`](docs/backburner-triage-ui.jpg).
-Static assets under `src/backburner/web/static/` may be replaced by the
-full frontend build without changing the Python API routes.
-
-The package is also a **from-scratch NumPy ML final project** for Rice CMOR 438 /
-INDE 577: estimators live under `src/backburner/`; notebooks under `examples/` are
-teaching case studies on public flight and text data.
-
----
-
-## Product goals (triage)
-
-A student with open flight searches and a long list of saved pages needs an honest
-triage aid:
-
-1. **Rank flights** by measurable waiting cost (rise probability beats soonest-departure on held-out data).
-2. **Do not sell booking timing** as dollar-saving advice until `mean_saving_vs_book_now` passes gates (see PRODUCT.md).
-3. **Map page type → urgency** with a **user-stated** policy; type is modeled, urgency is not learned.
-
-Notebook questions map to these threads:
-
-| Thread | Notebooks |
-| --- | --- |
-| Is this fare normal? | 01–02 |
-| Will the cheapest fare rise in a week? (ranking signal; not ship as savings advice) | 03–05 |
-| What kind of page is this? | 06 |
-| Which saved headlines belong together? (grouping, not priority) | 07 |
-| What to act on first in a mixed backlog? | 08 |
-
-Results use uncertainty and baselines. Honest decision support beats peak accuracy.
-
----
-
-## Install
+## Install and environment
 
 Requires Python 3.11+ and [`uv`](https://docs.astral.sh/uv/).
 
@@ -69,24 +27,29 @@ cd backburner
 uv sync --locked --group dev
 ```
 
-That installs the locked environment from `uv.lock`, including the editable
-`backburner` package.
+Dependencies are declared in `pyproject.toml` and locked in `uv.lock`. A fresh
+clone installs a reproducible environment; no credentials or machine-specific
+paths are required.
 
-## Run tests
+## How to run tests
 
 ```bash
 # Unit tests + notebook structure checks (default; skips slow execution)
 uv run pytest -q
 
-# Lint / format
+# Lint / format (also enforced in CI)
 uv run ruff check .
 uv run ruff format --check .
 
-# Re-execute every example notebook from a clean kernel (slow; also runs in CI)
+# Re-execute every example notebook from a clean kernel (slow; also CI)
 uv run pytest -m notebooks -q
 ```
 
-## Open and run the examples
+CI (`.github/workflows/ci.yml`) runs on every push and pull request: lint,
+tests on Python 3.11–3.13, wheel build/import, product eval, and full notebook
+execution.
+
+## How to open and execute examples
 
 Notebooks are authored as jupytext percent sources under `examples/_src/` and
 built into executed `.ipynb` files:
@@ -94,20 +57,18 @@ built into executed `.ipynb` files:
 ```bash
 uv run python scripts/build_notebooks.py          # all
 uv run python scripts/build_notebooks.py 03       # one notebook
-```
-
-Then open `examples/*.ipynb` in JupyterLab:
-
-```bash
 uv run jupyter lab examples/
 ```
+
+CI checks that each `.ipynb` matches its `_src` file, has the required
+teaching sections, imports from `src/`, and re-executes cleanly.
 
 ## Package organization
 
 ```
 src/backburner/
 ├── linear_models/      # LinearRegression, LogisticRegression
-├── neural_networks/    # MLPClassifier, MLPRegressor
+├── neural_networks/    # MLPClassifier (taught in 05); MLPRegressor tested only
 ├── neighbors/          # KNeighborsClassifier, KNeighborsRegressor
 ├── trees/              # DecisionTreeClassifier, DecisionTreeRegressor
 ├── ensembles/          # RandomForest*, AdaBoostClassifier, GradientBoosting*
@@ -120,22 +81,63 @@ src/backburner/
 └── decisions.py        # book-now / wait scoring
 ```
 
-Nothing under `src/` imports scikit-learn or SciPy. scikit-learn is a **dev**
-dependency used only in tests and in notebook cells labeled as reference
-checks.
+Nothing under `src/` imports scikit-learn or SciPy (CI greps for this).
+scikit-learn is a **dev** dependency used only in tests and in notebook cells
+labeled as reference comparisons. Public APIs use NumPy-style docstrings,
+type hints, explicit fitted state, input validation, and `random_state` where
+behavior is random.
+
+Optional stretch modules (`product/`, `evals/`, `web/`, `cli.py`) are for the
+triage product; they are not required by the algorithm rubric.
 
 ## Notebook ↔ algorithm mapping (course rubric)
 
-| Notebook | Question | Algorithms taught |
+Every required algorithm is implemented under `src/` and taught in at least
+one notebook that imports it from the package:
+
+| Required algorithm | Package | Primary teaching notebook |
 | --- | --- | --- |
-| `01_fare_estimate_linear_regression` | What should this flight cost? | Linear regression |
-| `02_fare_estimate_knn_trees_forests` | Do nonlinear models price better? | KNN, regression trees, random forests, gradient boosting |
-| `03_fare_rise_logistic_regression` | Will the fare be higher in a week? | Logistic regression |
-| `04_fare_rise_trees_ensembles` | Do trees/ensembles read the rise signal better? | Classification trees, random forests, AdaBoost, gradient boosting |
-| `05_fare_rise_neural_network` | Does a neural net beat the linear model? | Multilayer perceptron |
-| `06_page_type_pca` | What kind of page is this? | PCA (+ KNN / logistic on text) |
-| `07_saved_reads_kmeans_dbscan` | Which saved reads belong together? | K-means, DBSCAN |
-| `08_what_to_act_on_now` | What to act on first in a mixed backlog? | Synthesis (uses models from earlier notebooks) |
+| Linear regression | `linear_models.LinearRegression` | `01_fare_estimate_linear_regression` |
+| Logistic regression | `linear_models.LogisticRegression` | `03_fare_rise_logistic_regression` |
+| Neural network | `neural_networks.MLPClassifier` (regressor exists + unit-tested) | `05_fare_rise_neural_network` |
+| K-nearest neighbors | `neighbors.KNeighborsRegressor` / `Classifier` | `02_…` (regressor), `06_…` (classifier) |
+| Classification & regression trees | `trees.DecisionTreeClassifier` / `Regressor` | `04_…` (class.), `02_…` (reg.) |
+| Random forests | `ensembles.RandomForestClassifier` / `Regressor` | `04_…` / `02_…` |
+| Additional ensemble | `ensembles.AdaBoostClassifier` (+ gradient boosting) | `04_fare_rise_trees_ensembles` |
+| PCA | `decomposition.PCA` | `06_page_type_pca` |
+| K-means | `clustering.KMeans` | `07_saved_reads_kmeans_dbscan` |
+| DBSCAN | `clustering.DBSCAN` | `07_saved_reads_kmeans_dbscan` |
+
+| Notebook | Question |
+| --- | --- |
+| `01_fare_estimate_linear_regression` | What should this flight cost? |
+| `02_fare_estimate_knn_trees_forests` | Do nonlinear models price better? |
+| `03_fare_rise_logistic_regression` | Will the fare be higher in a week? |
+| `04_fare_rise_trees_ensembles` | Do trees/ensembles read the rise signal better? |
+| `05_fare_rise_neural_network` | Does a neural net beat the linear model? |
+| `06_page_type_pca` | What kind of page is this? |
+| `07_saved_reads_kmeans_dbscan` | Which saved reads belong together? |
+| `08_what_to_act_on_now` | What to act on first in a mixed backlog? |
+
+## Data sources, licenses, and download
+
+Processed tables in `data/processed/` are committed so notebooks and CI run
+from a fresh clone with no download. Full provenance, licenses, checksums,
+sampling limits, and ethics notes are in [`data/README.md`](data/README.md).
+
+| Table | Source | License |
+| --- | --- | --- |
+| Flight route-day / itinerary sample | [Flight Prices](https://www.kaggle.com/datasets/dilwong/flightprices) | CC BY 4.0 |
+| Website pages | [Website Classification](https://www.kaggle.com/datasets/hetulmehta/website-classification) | CC0 |
+| News headlines | [News Aggregator (UCI)](https://www.kaggle.com/datasets/uciml/news-aggregator-dataset) | CC0 |
+
+Optional rebuild from the raw 31 GB flight CSV:
+
+```bash
+uv sync --locked --group data
+uv run python scripts/build_flight_tables.py
+uv run python scripts/build_text_tables.py
+```
 
 ## Headline results (held-out test)
 
@@ -150,7 +152,7 @@ checks.
 | Random forest | 02 | 67.9 |
 | Gradient boosting | 02 | **67.3** |
 
-**Fare rise** (book now vs wait; mean saving vs always booking now, USD/trip):
+**Fare rise** (mean saving vs always booking now, USD/trip):
 
 | Model | Notebook | ROC AUC | Saving vs book now |
 | --- | --- | ---: | ---: |
@@ -161,30 +163,8 @@ checks.
 | Neural network | 05 | 0.776 | +0.00 |
 
 Nonlinear models improve ranking metrics; **none clearly beats “always book
-now” in dollars** on this test window. See PRODUCT.md for ship/kill policy.
-
-**Page type** (272 test pages): k-NN or logistic on TF-IDF / PCA reach about
-0.89–0.91 accuracy; models are not cleanly ranked under bootstrap uncertainty.
-
-## Data
-
-Processed tables live in `data/processed/` so a fresh clone runs without
-downloads. Sources, licenses, checksums, and sampling limits are documented
-in [`data/README.md`](data/README.md).
-
-| Table | Source | License |
-| --- | --- | --- |
-| Flight route-day / itinerary sample | [Flight Prices](https://www.kaggle.com/datasets/dilwong/flightprices) | CC BY 4.0 |
-| Website pages | [Website Classification](https://www.kaggle.com/datasets/hetulmehta/website-classification) | CC0 |
-| News headlines | [News Aggregator (UCI)](https://www.kaggle.com/datasets/uciml/news-aggregator-dataset) | CC0 |
-
-To rebuild flight tables from the raw 31 GB CSV (optional):
-
-```bash
-uv sync --locked --group data
-uv run python scripts/build_flight_tables.py   # needs the raw archive locally
-uv run python scripts/build_text_tables.py
-```
+now” in dollars** on this test window. Students are not graded on peak
+accuracy; notebooks interpret that failure mode explicitly.
 
 ## Known limitations
 
@@ -192,14 +172,29 @@ uv run python scripts/build_text_tables.py
   airports; levels and dynamics need not transfer to other years or markets.
 - Fare-rise labels exist only when the same trip is listed again seven days
   later; near-departure trips are excluded.
-- Tree ensembles are single-threaded; notebook runtimes use deterministic
-  subsamples where noted.
+- Train/validation/test splits are chronological with gaps for wait labels;
+  preprocessing is fit on training only.
+- Tree ensembles are single-threaded; some notebooks subsample deterministically
+  for runtime.
 - `GradientBoostingClassifier` is binary only.
 - Page “urgency” is a user-stated type policy, not a learned personal label.
+
+## Optional product stretch (beyond the core rubric)
+
+Ship/kill criteria and failed bets: [`PRODUCT.md`](PRODUCT.md),
+[`IMPOSSIBLE.md`](IMPOSSIBLE.md). Offline ops snapshot:
+[`examples/product_dashboard.html`](examples/product_dashboard.html).
+
+```bash
+uv run backburner triage    # ranked backlog CLI
+uv run backburner eval      # KEEP ranking / KILL booking-policy gates
+uv run backburner serve     # local web UI → http://127.0.0.1:8765/
+```
+
+Design reference for the UI: [`docs/backburner-triage-ui.jpg`](docs/backburner-triage-ui.jpg).
 
 ## Development
 
 See [`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md) and
-[`docs/NOTEBOOK_GUIDE.md`](docs/NOTEBOOK_GUIDE.md). CI
-(`.github/workflows/ci.yml`) lints, tests on Python 3.11–3.13, builds the
-wheel, and re-executes notebooks on every push and pull request.
+[`docs/NOTEBOOK_GUIDE.md`](docs/NOTEBOOK_GUIDE.md). Attribution:
+[`NOTICE.md`](NOTICE.md).

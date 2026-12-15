@@ -73,7 +73,7 @@ def _forward(
     return activations
 
 
-def _loss_and_gradients(
+def mlp_loss_and_gradients(
     X: NDArray[np.float64],
     Y: NDArray[np.float64],
     coefs: Sequence[NDArray[np.float64]],
@@ -151,7 +151,10 @@ def _loss_and_gradients(
     return data_loss + penalty, coef_grads, intercept_grads
 
 
-def _init_weights(
+_loss_and_gradients = mlp_loss_and_gradients
+
+
+def init_mlp_weights(
     layer_sizes: Sequence[int], activation: str, rng: np.random.Generator
 ) -> tuple[list[NDArray[np.float64]], list[NDArray[np.float64]]]:
     r"""Draw initial weights; biases start at zero.
@@ -162,6 +165,9 @@ def _init_weights(
     other layer (tanh, logistic, and the linear output layer) uses Glorot
     initialization, :math:`W \sim \mathcal U(-r, r)` with
     :math:`r = \sqrt{6 / (\text{fan\_in} + \text{fan\_out})}`.
+
+    Exposed for finite-difference checks in teaching notebooks; training
+    uses the same routine.
     """
     coefs, intercepts = [], []
     last = len(layer_sizes) - 2
@@ -176,6 +182,10 @@ def _init_weights(
         coefs.append(W)
         intercepts.append(np.zeros(fan_out))
     return coefs, intercepts
+
+
+# Internal alias kept for call sites inside this module and older tests.
+_init_weights = init_mlp_weights
 
 
 class _BaseMLP(BaseEstimator):

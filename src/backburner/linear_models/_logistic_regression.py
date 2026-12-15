@@ -118,7 +118,8 @@ class LogisticRegression(BaseEstimator, ClassifierMixin):
     :math:`\theta \leftarrow \theta - \eta \nabla J(\theta)`. The objective is
     convex, so for a small enough ``learning_rate`` it decreases monotonically
     towards the global minimum. Features should be standardized; otherwise the
-    largest stable step is tiny and convergence is slow.
+    largest stable step is tiny and convergence is slow. There is no
+    ``random_state`` parameter: initialization and updates are deterministic.
 
     The sigmoid and log-sum-exp are evaluated in overflow-free forms, so
     arbitrarily large logits give finite losses and probabilities.

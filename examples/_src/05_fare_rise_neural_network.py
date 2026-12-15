@@ -515,9 +515,9 @@ pd.DataFrame(
 # its answer agrees with that measurement for every weight and bias.
 
 # %%
-# This cell calls the package's own gradient routine (a private function,
-# imported here only for the check) on 64 real training rows.
-from backburner.neural_networks._mlp import _init_weights, _loss_and_gradients
+# Finite-difference check against the package's public backprop helpers
+# (same routines MLPClassifier uses when it fits).
+from backburner.neural_networks import init_mlp_weights, mlp_loss_and_gradients
 
 rng = np.random.default_rng(0)
 rows = rng.choice(len(y["train"]), size=64, replace=False)
@@ -527,13 +527,13 @@ STEP = 1e-6
 
 check_rows = []
 for activation in ["relu", "tanh", "logistic"]:
-    coefs, intercepts = _init_weights(
+    coefs, intercepts = init_mlp_weights(
         [X_small.shape[1], 8, 4, 2], activation, np.random.default_rng(1)
     )
     intercepts = [
         b + 0.1 * rng.normal(size=b.shape) for b in intercepts
     ]  # non-zero biases
-    _, coef_grads, intercept_grads = _loss_and_gradients(
+    _, coef_grads, intercept_grads = mlp_loss_and_gradients(
         X_small, Y_small, coefs, intercepts, activation, "cross_entropy", 0.01
     )
     worst, n_parameters = 0.0, 0
@@ -542,7 +542,7 @@ for activation in ["relu", "tanh", "logistic"]:
             for index in np.ndindex(array.shape):
                 original = array[index]
                 array[index] = original + STEP
-                up = _loss_and_gradients(
+                up = mlp_loss_and_gradients(
                     X_small,
                     Y_small,
                     coefs,
@@ -552,7 +552,7 @@ for activation in ["relu", "tanh", "logistic"]:
                     0.01,
                 )[0]
                 array[index] = original - STEP
-                down = _loss_and_gradients(
+                down = mlp_loss_and_gradients(
                     X_small,
                     Y_small,
                     coefs,
@@ -575,7 +575,6 @@ for activation in ["relu", "tanh", "logistic"]:
     )
 with pd.option_context("display.float_format", "{:.2e}".format):
     display(pd.DataFrame(check_rows).set_index("activation"))
-
 # %% [markdown]
 # For ReLU, tanh and logistic activations on 406 weights and biases, the
 # largest backprop entry is between 0.21 and 0.41 and the worst disagreement
