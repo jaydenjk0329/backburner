@@ -53,5 +53,6 @@ Docs / data / product
 | [#3](https://github.com/jaydenjk0329/backburner/pull/3) | Product triage / eval gates (stretch) |
 | [#4](https://github.com/jaydenjk0329/backburner/pull/4) | Thin web UI (stretch) |
 | [#5](https://github.com/jaydenjk0329/backburner/pull/5) | Public MLP helpers + rubric-first README |
+| [#6](https://github.com/jaydenjk0329/backburner/pull/6) | Soft-risk strengthen: collab, disclosure, NB depth |
 
 Each merged PR carries a self-review comment and CI evidence.
