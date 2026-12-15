@@ -1,0 +1,119 @@
+"""Command-line interface for Backburner triage and product eval."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from collections.abc import Sequence
+
+from backburner.evals.fare_rise import format_eval_summary, run_fare_rise_eval
+from backburner.product.triage import format_triage_summary, run_triage
+
+__all__ = ["main"]
+
+
+def _build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="backburner",
+        description=("Backburner triage — rank what to act on now vs what can wait."),
+    )
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    triage = sub.add_parser(
+        "triage",
+        help="Fit fare-rise logistic regression and show a top-N triage table.",
+    )
+    triage.add_argument(
+        "--top-n",
+        type=int,
+        default=15,
+        help="Number of test trips to print (default: 15).",
+    )
+    triage.add_argument(
+        "--max-train",
+        type=int,
+        default=None,
+        help="Cap training rows (default: loader default 40,000).",
+    )
+    triage.add_argument(
+        "--max-test",
+        type=int,
+        default=None,
+        help="Cap validation and test rows (default: 15,000 each).",
+    )
+
+    eval_cmd = sub.add_parser(
+        "eval",
+        help="Run product eval and print JSON plus a human summary.",
+    )
+    eval_cmd.add_argument(
+        "--max-train",
+        type=int,
+        default=None,
+        help="Cap training rows for a faster eval.",
+    )
+    eval_cmd.add_argument(
+        "--max-test",
+        type=int,
+        default=None,
+        help="Cap validation and test rows for a faster eval.",
+    )
+    eval_cmd.add_argument(
+        "--no-notebook-reference",
+        action="store_true",
+        help="Do not load examples/results/03_wait_models.json.",
+    )
+    return parser
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    """Entry point for ``uv run backburner``.
+
+    Parameters
+    ----------
+    argv : sequence of str or None
+        Command-line arguments (defaults to ``sys.argv[1:]``).
+
+    Returns
+    -------
+    int
+        Exit code: triage always 0; eval 0 when ranking is useful, 2 on failure.
+    """
+    parser = _build_parser()
+    args = parser.parse_args(list(argv) if argv is not None else None)
+
+    if args.command == "triage":
+        triage_kwargs: dict[str, int] = {}
+        if args.max_train is not None:
+            triage_kwargs["max_train_rows"] = args.max_train
+        if args.max_test is not None:
+            triage_kwargs["max_eval_rows"] = args.max_test
+        report = run_triage(top_n=args.top_n, **triage_kwargs)
+        print(format_triage_summary(report))
+        return 0
+
+    if args.command == "eval":
+        eval_kwargs: dict[str, int | str | None] = {}
+        if args.max_train is not None:
+            eval_kwargs["max_train_rows"] = args.max_train
+        if args.max_test is not None:
+            eval_kwargs["max_eval_rows"] = args.max_test
+        if args.no_notebook_reference:
+            eval_kwargs["results_stem"] = None
+        try:
+            report = run_fare_rise_eval(**eval_kwargs)
+        except (OSError, ValueError, RuntimeError) as exc:
+            print(f"eval failed: {exc}", file=sys.stderr)
+            return 2
+        print(json.dumps(report.to_json_dict(), indent=2, sort_keys=True))
+        print()
+        print(format_eval_summary(report))
+        return 0 if report.ship_decision.ranking_useful else 1  # 2 only on run failure
+
+    parser.error(f"unknown command {args.command!r}")
+    return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
