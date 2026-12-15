@@ -43,3 +43,10 @@ def test_console_script_help() -> None:
     assert result.returncode == 0
     assert "triage" in result.stdout
     assert "eval" in result.stdout
+    assert "serve" in result.stdout
+
+
+def test_serve_help_exits_zero() -> None:
+    with pytest.raises(SystemExit) as exc:
+        main(["serve", "--help"])
+    assert exc.value.code == 0

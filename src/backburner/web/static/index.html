@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Backburner — Act on what costs you to wait</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,700&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/static/app.css" />
+</head>
+<body>
+  <div class="atmosphere" aria-hidden="true"></div>
+  <div class="app">
+    <aside class="rail">
+      <header class="brand">
+        <p class="brand-mark">Backburner</p>
+        <p class="brand-line">Act on what costs you to wait.</p>
+      </header>
+
+      <nav class="sources" aria-label="Backlog sources">
+        <button type="button" class="source is-active" data-source="flights">
+          <span>Flights</span>
+          <span class="count" id="flight-count">—</span>
+        </button>
+        <button type="button" class="source" data-source="pages">
+          <span>Saved pages</span>
+          <span class="count" id="page-count">—</span>
+        </button>
+      </nav>
+
+      <button type="button" class="run" id="run-triage">
+        Run triage
+        <kbd>⌘R</kbd>
+      </button>
+
+      <p class="rail-foot" id="data-note">Loading real holdout flights and pages…</p>
+    </aside>
+
+    <main class="stage">
+      <div class="stage-head">
+        <h1 id="stage-title">Backlog</h1>
+        <p class="stage-meta" id="stage-meta">Fitting models on public processed data</p>
+      </div>
+
+      <div id="status" class="status" hidden></div>
+
+      <ol class="backlog" id="backlog" aria-live="polite"></ol>
+
+      <label class="drop" id="dropzone">
+        <input type="file" id="csv-input" accept=".csv,text/csv" hidden />
+        <span class="drop-title">Drop your own searches</span>
+        <span class="drop-sub">Personal CSV import · startingAirport, destinationAirport, days_to_departure, min_fare</span>
+      </label>
+    </main>
+
+    <aside class="gates" aria-label="Product gates">
+      <h2>Product gates</h2>
+
+      <section class="gate ship" id="gate-ship">
+        <p class="gate-kicker">Ship</p>
+        <p class="gate-title">Ranking by waiting cost</p>
+        <p class="gate-body" id="ship-body">—</p>
+      </section>
+
+      <section class="gate kill" id="gate-kill">
+        <p class="gate-kicker">Kill</p>
+        <p class="gate-title">Booking-policy promises</p>
+        <p class="gate-body" id="kill-body">—</p>
+      </section>
+
+      <section class="attention">
+        <p class="attn-label">Top 20% of waiting cost</p>
+        <div class="bars" id="attention-bars"></div>
+        <p class="attn-foot" id="eval-foot">—</p>
+      </section>
+    </aside>
+  </div>
+  <script src="/static/app.js"></script>
+</body>
+</html>
