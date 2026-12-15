@@ -1,0 +1,42 @@
+[
+  {
+    "model": "Most frequent class",
+    "notebook": "06_page_type_pca",
+    "representation": "none",
+    "n_test": 272,
+    "accuracy": 0.08455882352941177,
+    "macro_f1": 0.010395480225988702
+  },
+  {
+    "model": "k-NN on TF-IDF",
+    "notebook": "06_page_type_pca",
+    "representation": "TF-IDF, 2000 words",
+    "n_test": 272,
+    "accuracy": 0.8933823529411765,
+    "macro_f1": 0.8387480993404866
+  },
+  {
+    "model": "k-NN on PCA",
+    "notebook": "06_page_type_pca",
+    "representation": "TF-IDF + PCA, 200 components",
+    "n_test": 272,
+    "accuracy": 0.9117647058823529,
+    "macro_f1": 0.8564101080661928
+  },
+  {
+    "model": "Logistic regression on TF-IDF",
+    "notebook": "06_page_type_pca",
+    "representation": "TF-IDF, 2000 words",
+    "n_test": 272,
+    "accuracy": 0.9117647058823529,
+    "macro_f1": 0.8551776365713714
+  },
+  {
+    "model": "Logistic regression on PCA",
+    "notebook": "06_page_type_pca",
+    "representation": "TF-IDF + PCA, 30 components",
+    "n_test": 272,
+    "accuracy": 0.8933823529411765,
+    "macro_f1": 0.8377810915692632
+  }
+]
