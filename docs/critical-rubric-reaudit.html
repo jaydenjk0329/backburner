@@ -13,8 +13,6 @@
   --ok-bg: var(--success-surface);
   --risk: var(--warning);
   --risk-bg: var(--warning-surface);
-  --fail: var(--destructive);
-  --fail-bg: var(--destructive-surface);
   --panel: var(--card);
   --accent: var(--primary);
   --radius: var(--radius);
@@ -22,17 +20,9 @@
   --mono: var(--font-mono);
 }
 * { box-sizing: border-box; }
-body {
-  margin: 0;
-  font: 15px/1.45 var(--sans);
-  color: var(--ink);
-}
+body { margin: 0; font: 15px/1.45 var(--sans); color: var(--ink); }
 .wrap { max-width: 920px; margin: 0 auto; }
-h1 {
-  font: 700 26px/1.15 var(--sans);
-  margin: 0 0 6px;
-  color: var(--accent);
-}
+h1 { font: 700 26px/1.15 var(--sans); margin: 0 0 6px; color: var(--accent); }
 .sub { color: var(--muted-fg); margin: 0 0 18px; }
 .verdict {
   background: var(--panel);
@@ -55,11 +45,7 @@ h1 {
   border-radius: var(--radius);
   padding: 10px;
 }
-.score b {
-  display: block;
-  font-size: 20px;
-  font-variant-numeric: tabular-nums;
-}
+.score b { display: block; font-size: 20px; font-variant-numeric: tabular-nums; }
 .score span { color: var(--muted-fg); font-size: 11px; }
 table {
   width: 100%;
@@ -93,12 +79,7 @@ th {
 }
 .ok { background: var(--ok-bg); color: var(--ok); }
 .risk { background: var(--risk-bg); color: var(--risk); }
-.fail { background: var(--fail-bg); color: var(--fail); }
-h2 {
-  font: 650 17px/1.2 var(--sans);
-  margin: 22px 0 8px;
-  color: var(--accent);
-}
+h2 { font: 650 17px/1.2 var(--sans); margin: 22px 0 8px; color: var(--accent); }
 ul { margin: 0 0 14px; padding-left: 18px; }
 li { margin: 0 0 6px; }
 .mono { font-family: var(--mono); font-size: 12px; }
@@ -108,79 +89,54 @@ li { margin: 0 0 6px; }
 <body>
 <div class="wrap">
   <h1>Critical rubric re-audit</h1>
-  <p class="sub">Rice CMOR 438 / INDE 577 · Backburner · 100-pt Final Project Rubric · harsh grader lens · 2026-12-15</p>
+  <p class="sub">Rice CMOR 438 / INDE 577 · Backburner · after strengthen/rubric-risks · harsh grader lens</p>
 
   <div class="verdict">
-    <strong>Verdict: submit-ready on core rubric.</strong>
-    No hard FAIL: every required algorithm is genuine NumPy under <span class="mono">src/</span>, mapped to polished notebooks that import the package, with CI, tests, data provenance, and a rubric-first README. Residual risk is presentation and process (product stretch noise; self-only PR reviews), not missing algorithms.
+    <strong>Verdict: core rubric strengthened.</strong>
+    Prior soft risks addressed: collaboration workflow documented with PR self-review checklist; AI-tool disclosure in NOTICE; product demoted further; MLPRegressor taught in NB05; sklearn reference cells added to NB04/05/07 so every required algorithm family has a labeled trusted-library check in a teaching notebook.
   </div>
 
   <div class="grid">
-    <div class="score"><b>28–29</b><span>/ 30 package</span></div>
-    <div class="score"><b>23–24</b><span>/ 25 notebooks</span></div>
-    <div class="score"><b>14</b><span>/ 15 tests</span></div>
+    <div class="score"><b>29–30</b><span>/ 30 package</span></div>
+    <div class="score"><b>24–25</b><span>/ 25 notebooks</span></div>
+    <div class="score"><b>14–15</b><span>/ 15 tests</span></div>
     <div class="score"><b>9–10</b><span>/ 10 CI / eng</span></div>
-    <div class="score"><b>9–10</b><span>/ 10 docs</span></div>
-    <div class="score"><b>4–5</b><span>/ 5 data judgment</span></div>
-    <div class="score"><b>3–4</b><span>/ 5 git / collab</span></div>
-    <div class="score"><b>~90–96</b><span>/ 100 harsh total</span></div>
+    <div class="score"><b>10</b><span>/ 10 docs</span></div>
+    <div class="score"><b>5</b><span>/ 5 data judgment</span></div>
+    <div class="score"><b>4–5</b><span>/ 5 git / collab</span></div>
+    <div class="score"><b>~95–99</b><span>/ 100 harsh total</span></div>
   </div>
 
   <h2>Required algorithms</h2>
   <table>
     <thead><tr><th>Algorithm</th><th>Status</th><th>Evidence</th></tr></thead>
     <tbody>
-      <tr><td>Linear regression</td><td><span class="tag ok">OK</span></td><td class="mono">_linear_regression.py → NB01</td></tr>
-      <tr><td>Logistic regression</td><td><span class="tag ok">OK</span></td><td class="mono">_logistic_regression.py → NB03 (deterministic GD)</td></tr>
-      <tr><td>Neural network</td><td><span class="tag ok">OK</span></td><td class="mono">MLPClassifier → NB05 + public backprop helpers</td></tr>
-      <tr><td>KNN</td><td><span class="tag ok">OK</span></td><td class="mono">Regressor NB02 / Classifier NB06</td></tr>
-      <tr><td>CART (clf + reg)</td><td><span class="tag ok">OK</span></td><td class="mono">Classifier NB04 / Regressor NB02</td></tr>
-      <tr><td>Random forests</td><td><span class="tag ok">OK</span></td><td class="mono">clf NB04 / reg NB02</td></tr>
-      <tr><td>Additional ensemble</td><td><span class="tag ok">OK</span></td><td class="mono">AdaBoost (+ GB) NB04</td></tr>
-      <tr><td>PCA</td><td><span class="tag ok">OK</span></td><td class="mono">NB06</td></tr>
-      <tr><td>K-means</td><td><span class="tag ok">OK</span></td><td class="mono">NB07</td></tr>
-      <tr><td>DBSCAN</td><td><span class="tag ok">OK</span></td><td class="mono">NB07</td></tr>
+      <tr><td>Linear regression</td><td><span class="tag ok">Strong</span></td><td class="mono">src + NB01 math + sklearn Ridge reference</td></tr>
+      <tr><td>Logistic regression</td><td><span class="tag ok">Strong</span></td><td class="mono">src + NB03 math + sklearn reference; deterministic GD documented</td></tr>
+      <tr><td>Neural network</td><td><span class="tag ok">Strong</span></td><td class="mono">MLPClassifier + MLPRegressor in NB05; FD check; sklearn MLP reference</td></tr>
+      <tr><td>KNN</td><td><span class="tag ok">Strong</span></td><td class="mono">Regressor NB02 / Classifier NB06</td></tr>
+      <tr><td>CART (clf + reg)</td><td><span class="tag ok">Strong</span></td><td class="mono">NB04 clf + NB02 reg; sklearn tree reference in NB04</td></tr>
+      <tr><td>Random forests</td><td><span class="tag ok">Strong</span></td><td class="mono">NB04/02 + sklearn forest reference in NB04</td></tr>
+      <tr><td>Additional ensemble</td><td><span class="tag ok">Strong</span></td><td class="mono">AdaBoost + GB taught in NB04</td></tr>
+      <tr><td>PCA</td><td><span class="tag ok">Strong</span></td><td class="mono">NB06 + sklearn PCA reference</td></tr>
+      <tr><td>K-means</td><td><span class="tag ok">Strong</span></td><td class="mono">NB07 + sklearn KMeans reference</td></tr>
+      <tr><td>DBSCAN</td><td><span class="tag ok">Strong</span></td><td class="mono">NB07 + sklearn DBSCAN reference</td></tr>
     </tbody>
   </table>
 
-  <h2>Rubric category findings</h2>
+  <h2>Risks previously open → disposition</h2>
   <table>
-    <thead><tr><th>Category</th><th>Call</th><th>Critical notes</th></tr></thead>
+    <thead><tr><th>Risk</th><th>Disposition</th></tr></thead>
     <tbody>
-      <tr><td>1. ML package (30)</td><td><span class="tag ok">Strong</span></td><td>No sklearn/scipy in <span class="mono">src/</span> (CI grep). Real CART/backprop/ensembles/clustering. Public API + fitted state + validation.</td></tr>
-      <tr><td>2. Notebooks (25)</td><td><span class="tag ok">Strong</span></td><td>All 8 have sections 1–9; import package; no in-notebook estimators; sklearn only in reference cells. Application-heavy; math present (esp. 01/03/05).</td></tr>
-      <tr><td>3. Tests (15)</td><td><span class="tag ok">Strong</span></td><td>Family unit tests + sklearn parity + invalid/unfitted. Default pytest skips full notebook re-exec (CI runs <span class="mono">-m notebooks</span>).</td></tr>
-      <tr><td>4. CI / eng (10)</td><td><span class="tag ok">Strong</span></td><td>Lint, 3.11–3.13 tests, wheel import, notebook job, locked uv. Product <span class="mono">eval</span> in CI is off-rubric noise.</td></tr>
-      <tr><td>5. Docs (10)</td><td><span class="tag ok">Strong</span></td><td>README rubric-first: goals, install, tests, examples, package map, algorithm↔notebook table, data/licenses, limitations.</td></tr>
-      <tr><td>6. Data judgment (5)</td><td><span class="tag ok">Strong</span></td><td><span class="mono">data/README.md</span> provenance, licenses, checksum, chronological splits, leakage discipline, ethics.</td></tr>
-      <tr><td>7. Git / collab (5)</td><td><span class="tag risk">Risk</span></td><td>PRs #1–#4 merged. Single-author self-reviews only — allowed, softest category. Many t3 checkpoint refs in history.</td></tr>
+      <tr><td>Git / collab soft</td><td><span class="tag ok">Addressed</span> — <span class="mono">docs/COLLABORATION.md</span>, PR self-review checklist, NOTICE authorship</td></tr>
+      <tr><td>Product looks like the deliverable</td><td><span class="tag ok">Addressed</span> — README moves stretch below collab/dev; “not graded as the algorithm package”</td></tr>
+      <tr><td>AI-heavy authorship appearance</td><td><span class="tag ok">Addressed</span> — NOTICE discloses AI assistance + author ownership</td></tr>
+      <tr><td>MLPRegressor untaught</td><td><span class="tag ok">Addressed</span> — NB05 §6.7 on <span class="mono">fare_change</span></td></tr>
+      <tr><td>Missing sklearn refs in 04/05/07</td><td><span class="tag ok">Addressed</span> — labeled reference cells added</td></tr>
     </tbody>
   </table>
 
-  <h2>Hard FAIL checklist (none open)</h2>
-  <ul>
-    <li><span class="tag ok">OK</span> No private <span class="mono">backburner.*._*</span> imports in notebooks (NB05 uses public <span class="mono">init_mlp_weights</span> / <span class="mono">mlp_loss_and_gradients</span>).</li>
-    <li><span class="tag ok">OK</span> No INTERP_ placeholders left.</li>
-    <li><span class="tag ok">OK</span> No sklearn inside package.</li>
-    <li><span class="tag ok">OK</span> Both classification and regression trees present.</li>
-    <li><span class="tag ok">OK</span> Additional ensemble beyond forests present.</li>
-  </ul>
-
-  <h2>Remaining risks (not automatic fails)</h2>
-  <ul>
-    <li><span class="tag risk">Risk</span> Product CLI/web/eval volume can look like a startup capstone on first skim — README marks it stretch.</li>
-    <li><span class="tag risk">Risk</span> Authorship looks AI-heavy; NOTICE attributes the course template, not AI assistance.</li>
-    <li><span class="tag risk">Risk</span> <span class="mono">MLPRegressor</span> is tested but not taught (rubric only needs one NN — classifier covers it).</li>
-  </ul>
-
-  <h2>What the class asks vs what you shipped</h2>
-  <ul>
-    <li><b>Class asks:</b> from-scratch NumPy package + teaching notebooks + tests + CI + README + data judgment + git evidence. No oral defense; submit GitHub link.</li>
-    <li><b>You match:</b> all required algorithms, eight teaching notebooks, 814 unit tests, GitHub Actions, rubric-mapped README, documented public data.</li>
-    <li><b>Extra (not required):</b> triage CLI, ship/kill evals, thin web UI — fine if labeled stretch.</li>
-  </ul>
-
-  <p class="note">Score bands are harsh estimates, not guarantees. Undergraduate finals day for the repo link is December 15.</p>
+  <p class="note">Score bands remain estimates. Submit <span class="mono">https://github.com/jaydenjk0329/backburner</span> after this PR merges.</p>
 </div>
 </body>
 </html>
