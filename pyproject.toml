@@ -42,9 +42,8 @@ backburner = "backburner.cli:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/backburner"]
-
-[tool.hatch.build.targets.wheel.force-include]
-"src/backburner/web/static" = "backburner/web/static"
+# Static UI assets under web/static/ ship with the package (no force-include:
+# that would duplicate paths already pulled in via packages=).
 
 [tool.pytest.ini_options]
 # Executing every notebook is slow; run it explicitly with `pytest -m notebooks`.
