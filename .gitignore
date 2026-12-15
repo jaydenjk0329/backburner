@@ -20,3 +20,6 @@ data/raw/*
 !data/raw/.gitkeep
 data/local/*
 !data/local/.gitkeep
+
+# Local notebook review dumps
+nb_review/
