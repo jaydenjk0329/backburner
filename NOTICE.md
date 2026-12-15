@@ -1,0 +1,39 @@
+# Notices and attribution
+
+## Course starter template
+
+This project was built for Rice University CMOR 438 / INDE 577 (Data Science
+and Machine Learning). The assignment, its grading rubric and the expected
+repository layout (`src/`, `tests/`, `examples/`, `data/`, CI, README) come
+from the course starter template:
+
+- Randy R. Davila, *Data-Science-Machine-Learning-Project-Template*,
+  <https://github.com/RandyRDavila/Data-Science-Machine-Learning-Project-Template>,
+  MIT License, Copyright (c) 2026 Randy Davila.
+
+The template was used as a guide to what the project must contain. No
+algorithm, test or notebook in this repository was copied from it. The only
+file identical to the template is `.python-version` (the single line `3.12`).
+
+## Data
+
+The datasets are public and are redistributed here only as small processed
+samples. Sources, licenses, checksums and the exact processing steps are in
+[`data/README.md`](data/README.md).
+
+| Dataset | Source | License |
+| --- | --- | --- |
+| Flight Prices (Expedia search results, 2022) | Kaggle, `dilwong/flightprices` | CC BY 4.0 |
+| Website Classification | Kaggle, `hetulmehta/website-classification` | CC0 1.0 |
+| News Aggregator | UCI Machine Learning Repository, via Kaggle `uciml/news-aggregator-dataset` | CC0 1.0 |
+
+## Reference libraries
+
+scikit-learn is a development dependency. It is used only in tests and in
+notebook cells labeled as reference comparisons, to check that the
+implementations in `src/backburner` agree with a mature library. No file
+under `src/` imports scikit-learn or SciPy, and CI enforces this.
+
+## AI assistance
+
+See [`AI_ASSISTANCE.md`](AI_ASSISTANCE.md).
