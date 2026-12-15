@@ -22,6 +22,7 @@ from numpy.typing import ArrayLike, NDArray
 
 __all__ = [
     "BookingPolicyResult",
+    "attention_curve",
     "compare_booking_policies",
     "evaluate_booking_policy",
     "threshold_policy",
@@ -164,6 +165,64 @@ def threshold_policy(
     ):
         raise ValueError("rise_probability must lie in [0, 1].")
     return probability < threshold
+
+
+def attention_curve(
+    priority: ArrayLike, cost_of_waiting: ArrayLike
+) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
+    """How much of the total cost of waiting the top of a ranked list covers.
+
+    A person with a backlog acts on a few items first. If items are sorted by
+    ``priority`` (highest first) and the person acts on the top fraction
+    :math:`f`, they avoid the waiting cost of exactly those items. With costs
+    :math:`c_{(1)}, \\dots, c_{(n)}` in ranked order, the curve is
+
+    .. math:: G(k/n) = \\frac{\\sum_{i \\le k} c_{(i)}}{\\sum_{i \\le n} c_{(i)}}.
+
+    A random order gives the diagonal :math:`G(f) = f` on average. A useful
+    ranking rises above it. Costs may be negative (waiting would have saved
+    money), so the curve can exceed 1 before returning to 1 at :math:`f = 1`.
+
+    Parameters
+    ----------
+    priority : array-like of shape (n_items,)
+        Score used to rank items; higher means act sooner. Ties keep their
+        input order.
+    cost_of_waiting : array-like of shape (n_items,)
+        Realized cost of not acting on each item (for a fare, the later fare
+        minus today's fare).
+
+    Returns
+    -------
+    fraction : ndarray of shape (n_items + 1,)
+        Fraction of the list acted on, from 0 to 1.
+    share : ndarray of shape (n_items + 1,)
+        Share of the total waiting cost avoided at each fraction.
+
+    Raises
+    ------
+    ValueError
+        If shapes differ, inputs are empty or not finite, or the total cost
+        is not positive (the share would be undefined or sign-flipped).
+    """
+    score = np.asarray(priority, dtype=float)
+    cost = np.asarray(cost_of_waiting, dtype=float)
+    if score.ndim != 1 or score.size == 0:
+        raise ValueError("priority must be a non-empty 1-dimensional array.")
+    if cost.shape != score.shape:
+        raise ValueError("priority and cost_of_waiting must have the same shape.")
+    if not (np.all(np.isfinite(score)) and np.all(np.isfinite(cost))):
+        raise ValueError("priority and cost_of_waiting must be finite.")
+    total = float(cost.sum())
+    if total <= 0:
+        raise ValueError(
+            "The total cost of waiting must be positive for a share to be "
+            f"meaningful; got {total:.4g}."
+        )
+    order = np.argsort(-score, kind="stable")
+    share = np.concatenate([[0.0], np.cumsum(cost[order]) / total])
+    fraction = np.arange(score.size + 1) / score.size
+    return fraction, share
 
 
 def compare_booking_policies(

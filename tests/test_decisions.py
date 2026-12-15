@@ -6,6 +6,7 @@ import numpy as np
 import pytest
 
 from backburner.decisions import (
+    attention_curve,
     compare_booking_policies,
     evaluate_booking_policy,
     threshold_policy,
@@ -95,6 +96,44 @@ def test_accepts_zero_one_decisions_and_rejects_other_values() -> None:
 def test_invalid_fares(now, later, match) -> None:
     with pytest.raises(ValueError, match=match):
         evaluate_booking_policy(now, later, np.zeros(len(now), dtype=bool))
+
+
+def test_attention_curve_hand_computed() -> None:
+    # Costs 10, 30, 0, 60 (total 100). Ranked by priority: items 3, 1, 0, 2.
+    fraction, share = attention_curve([0.2, 0.7, 0.1, 0.9], [10.0, 30.0, 0.0, 60.0])
+    np.testing.assert_allclose(fraction, [0.0, 0.25, 0.5, 0.75, 1.0])
+    np.testing.assert_allclose(share, [0.0, 0.6, 0.9, 1.0, 1.0])
+
+
+def test_attention_curve_perfect_and_reversed_rankings() -> None:
+    cost = np.array([5.0, 1.0, 3.0, 1.0])
+    _, best = attention_curve(cost, cost)
+    _, worst = attention_curve(-cost, cost)
+    # Ranking by the cost itself dominates every other order at every depth.
+    assert np.all(best >= worst - 1e-12)
+    assert best[1] == pytest.approx(0.5) and worst[1] == pytest.approx(0.1)
+    assert best[-1] == worst[-1] == pytest.approx(1.0)
+
+
+def test_attention_curve_ties_keep_input_order_and_allow_negative_costs() -> None:
+    # Equal priorities: the stable sort keeps input order. A negative cost
+    # (waiting would have saved money) pushes the curve above 1.
+    _, share = attention_curve([1.0, 1.0, 1.0], [8.0, 4.0, -2.0])
+    np.testing.assert_allclose(share, [0.0, 0.8, 1.2, 1.0])
+
+
+@pytest.mark.parametrize(
+    ("priority", "cost", "match"),
+    [
+        ([], [], "non-empty"),
+        ([1.0, 2.0], [1.0], "same shape"),
+        ([1.0, np.nan], [1.0, 2.0], "finite"),
+        ([1.0, 2.0], [1.0, -1.0], "must be positive"),
+    ],
+)
+def test_attention_curve_invalid_inputs(priority, cost, match) -> None:
+    with pytest.raises(ValueError, match=match):
+        attention_curve(priority, cost)
 
 
 def test_wrong_decision_length_and_reserved_names() -> None:
