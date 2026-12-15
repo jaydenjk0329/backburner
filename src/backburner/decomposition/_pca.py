@@ -207,8 +207,11 @@ class PCA(BaseEstimator, TransformerMixin):
         return self
 
     def _whitening_scale(self) -> NDArray[np.float64]:
-        scale = np.sqrt(self.explained_variance_)
-        return np.where(scale > 0, scale, 1.0)
+        # Near-zero eigenvalues are numerical noise on a deficient subspace.
+        # Treat them as exactly zero so whitening leaves those scores at 0
+        # instead of dividing by a tiny scale and exploding.
+        scale = np.sqrt(np.maximum(self.explained_variance_, 0.0))
+        return np.where(scale > np.finfo(np.float64).eps, scale, 0.0)
 
     def transform(self, X: ArrayLike) -> NDArray[np.float64]:
         """Project ``X`` onto the principal components.
@@ -222,7 +225,8 @@ class PCA(BaseEstimator, TransformerMixin):
         -------
         ndarray of shape (n_samples, n_components_)
             Coordinates ``(X - mean_) @ components_.T``, divided by
-            ``sqrt(explained_variance_)`` when ``whiten=True``.
+            ``sqrt(explained_variance_)`` when ``whiten=True``. Components
+            with (numerically) zero variance stay at zero.
 
         Raises
         ------
@@ -236,7 +240,8 @@ class PCA(BaseEstimator, TransformerMixin):
         check_n_features(self, X_arr)
         Z = (X_arr - self.mean_) @ self.components_.T
         if self.whiten:
-            Z = Z / self._whitening_scale()
+            scale = self._whitening_scale()
+            Z = np.divide(Z, scale, out=np.zeros_like(Z), where=scale > 0)
         return Z
 
     def inverse_transform(self, Z: ArrayLike) -> NDArray[np.float64]:
