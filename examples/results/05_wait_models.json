@@ -1,0 +1,67 @@
+[
+  {
+    "model": "Always book now",
+    "notebook": "05_fare_rise_neural_network",
+    "n_test": 15000,
+    "roc_auc": null,
+    "log_loss": null,
+    "brier": null,
+    "accuracy": null,
+    "threshold": null,
+    "mean_price_paid": 122.41101894594829,
+    "mean_saving_vs_book_now": 0.0,
+    "share_waiting": 0.0
+  },
+  {
+    "model": "Always wait",
+    "notebook": "05_fare_rise_neural_network",
+    "n_test": 15000,
+    "roc_auc": null,
+    "log_loss": null,
+    "brier": null,
+    "accuracy": null,
+    "threshold": null,
+    "mean_price_paid": 143.90855904897055,
+    "mean_saving_vs_book_now": -21.497540103022256,
+    "share_waiting": 1.0
+  },
+  {
+    "model": "Baseline: training base rate",
+    "notebook": "05_fare_rise_neural_network",
+    "n_test": 15000,
+    "roc_auc": 0.5,
+    "log_loss": 0.710882358137928,
+    "brier": 0.2588409158333334,
+    "accuracy": 0.4241333333333333,
+    "threshold": 0.0,
+    "mean_price_paid": 122.41101894594829,
+    "mean_saving_vs_book_now": 0.0,
+    "share_waiting": 0.0
+  },
+  {
+    "model": "Logistic regression",
+    "notebook": "05_fare_rise_neural_network",
+    "n_test": 15000,
+    "roc_auc": 0.7615224548628517,
+    "log_loss": 0.6009799279050705,
+    "brier": 0.2058282750242823,
+    "accuracy": 0.6975333333333333,
+    "threshold": 0.38,
+    "mean_price_paid": 122.50709425646464,
+    "mean_saving_vs_book_now": -0.09607531051635743,
+    "share_waiting": 0.2454
+  },
+  {
+    "model": "Neural network",
+    "notebook": "05_fare_rise_neural_network",
+    "n_test": 15000,
+    "roc_auc": 0.775761916723216,
+    "log_loss": 0.5730872940284879,
+    "brier": 0.194803693551493,
+    "accuracy": 0.705,
+    "threshold": 0.31,
+    "mean_price_paid": 122.40650824686686,
+    "mean_saving_vs_book_now": 0.004510699081420899,
+    "share_waiting": 0.2521333333333333
+  }
+]

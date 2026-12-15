@@ -1,0 +1,65 @@
+[
+  {
+    "model": "Baseline: yesterday's trip median",
+    "notebook": "02",
+    "features": "market",
+    "n_test": 15000,
+    "mae": 82.36328018474325,
+    "rmse": 142.06701419918923,
+    "r2": 0.40812658403375834
+  },
+  {
+    "model": "Linear regression",
+    "notebook": "02",
+    "features": "ticket + market",
+    "n_test": 15000,
+    "mae": 70.93873039048597,
+    "rmse": 121.75333276614677,
+    "r2": 0.5652855824986805
+  },
+  {
+    "model": "KNN",
+    "notebook": "02",
+    "features": "ticket + market",
+    "n_test": 15000,
+    "mae": 87.7473094451367,
+    "rmse": 132.0969235652246,
+    "r2": 0.4882854867204629
+  },
+  {
+    "model": "Decision tree",
+    "notebook": "02",
+    "features": "ticket + market",
+    "n_test": 15000,
+    "mae": 71.04931537564498,
+    "rmse": 124.28116601767414,
+    "r2": 0.547047181583806
+  },
+  {
+    "model": "Random forest",
+    "notebook": "02",
+    "features": "ticket + market",
+    "n_test": 15000,
+    "mae": 67.93595184701205,
+    "rmse": 117.92135250533217,
+    "r2": 0.5922187701508689
+  },
+  {
+    "model": "Gradient boosting",
+    "notebook": "02",
+    "features": "ticket + market",
+    "n_test": 15000,
+    "mae": 67.2781077372889,
+    "rmse": 120.08424163394598,
+    "r2": 0.5771227053776538
+  },
+  {
+    "model": "Gradient boosting",
+    "notebook": "02",
+    "features": "ticket only",
+    "n_test": 15000,
+    "mae": 102.1779851869779,
+    "rmse": 147.4510380381602,
+    "r2": 0.36241513900208255
+  }
+]
