@@ -11,7 +11,24 @@ is [`examples/product_dashboard.html`](examples/product_dashboard.html) (open in
 ```bash
 uv run backburner triage   # ranked backlog (CLI; see PRODUCT.md)
 uv run backburner eval    # product gates vs examples/results/*.json
+uv run backburner serve   # local web UI (see below)
 ```
+
+### Web UI
+
+The thin product shell is a stdlib HTTP server backed by the same triage and
+eval pipelines as the CLI. First load fits the fare-rise logistic on a
+subsample (defaults 20,000 train / 8,000 eval rows for a snappier UI; override
+with `--max-train` / `--max-test`). Open the URL printed in the terminal.
+
+```bash
+uv run backburner serve
+# → http://127.0.0.1:8765/
+```
+
+Layout and copy follow [`docs/backburner-triage-ui.jpg`](docs/backburner-triage-ui.jpg).
+Static assets under `src/backburner/web/static/` may be replaced by the
+full frontend build without changing the Python API routes.
 
 The package is also a **from-scratch NumPy ML final project** for Rice CMOR 438 /
 INDE 577: estimators live under `src/backburner/`; notebooks under `examples/` are
