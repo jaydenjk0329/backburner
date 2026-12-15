@@ -1,32 +1,53 @@
 # Backburner
 
-From-scratch NumPy machine learning for deciding **what to act on now** and
-**what can wait**. Final project for Rice CMOR 438 / INDE 577.
+**Product:** Triage a mixed backlog (open flight searches and saved pages) so the
+top of the list captures waiting cost—not a vanity leaderboard of model accuracy.
 
-The package implements the required estimators under `src/backburner/`. The
-notebooks under `examples/` are teaching case studies on public flight and
-text data. They import those estimators; they do not redefine them.
+Ship and kill criteria, review dates (ship **2026-12-15**, kill review **2027-01-15**),
+and what we refuse to promise are in [`PRODUCT.md`](PRODUCT.md). Failed bets and
+retry conditions are in [`IMPOSSIBLE.md`](IMPOSSIBLE.md). An offline ops snapshot
+is [`examples/product_dashboard.html`](examples/product_dashboard.html) (open in a browser).
 
-## Goals
+```bash
+uv run backburner triage   # ranked backlog (CLI; see PRODUCT.md)
+uv run backburner eval    # product gates vs examples/results/*.json
+```
 
-A student with open flight searches and a long list of saved pages needs a
+The package is also a **from-scratch NumPy ML final project** for Rice CMOR 438 /
+INDE 577: estimators live under `src/backburner/`; notebooks under `examples/` are
+teaching case studies on public flight and text data.
+
+---
+
+## Product goals (triage)
+
+A student with open flight searches and a long list of saved pages needs an honest
 triage aid:
 
-1. **Is this fare normal?** (notebooks 01–02)
-2. **Will the cheapest fare rise in a week — book now or wait?** (03–05)
-3. **What kind of page is this?** (06)
-4. **Which saved headlines belong together?** (07)
-5. **If I can only clear the top of my backlog today, where is the waiting cost?** (08)
+1. **Rank flights** by measurable waiting cost (rise probability beats soonest-departure on held-out data).
+2. **Do not sell booking timing** as dollar-saving advice until `mean_saving_vs_book_now` passes gates (see PRODUCT.md).
+3. **Map page type → urgency** with a **user-stated** policy; type is modeled, urgency is not learned.
 
-Results are reported with uncertainty and against simple baselines. Highest
-accuracy is not the grading target; honest decision support is.
+Notebook questions map to these threads:
+
+| Thread | Notebooks |
+| --- | --- |
+| Is this fare normal? | 01–02 |
+| Will the cheapest fare rise in a week? (ranking signal; not ship as savings advice) | 03–05 |
+| What kind of page is this? | 06 |
+| Which saved headlines belong together? (grouping, not priority) | 07 |
+| What to act on first in a mixed backlog? | 08 |
+
+Results use uncertainty and baselines. Honest decision support beats peak accuracy.
+
+---
 
 ## Install
 
 Requires Python 3.11+ and [`uv`](https://docs.astral.sh/uv/).
 
 ```bash
-git clone <this-repo-url>
+git clone https://github.com/jaydenjk0329/backburner.git
 cd backburner
 uv sync --locked --group dev
 ```
@@ -86,7 +107,7 @@ Nothing under `src/` imports scikit-learn or SciPy. scikit-learn is a **dev**
 dependency used only in tests and in notebook cells labeled as reference
 checks.
 
-## Notebook ↔ algorithm mapping
+## Notebook ↔ algorithm mapping (course rubric)
 
 | Notebook | Question | Algorithms taught |
 | --- | --- | --- |
@@ -123,7 +144,7 @@ checks.
 | Neural network | 05 | 0.776 | +0.00 |
 
 Nonlinear models improve ranking metrics; **none clearly beats “always book
-now” in dollars** on this test window. The notebooks say so explicitly.
+now” in dollars** on this test window. See PRODUCT.md for ship/kill policy.
 
 **Page type** (272 test pages): k-NN or logistic on TF-IDF / PCA reach about
 0.89–0.91 accuracy; models are not cleanly ranked under bootstrap uncertainty.
@@ -158,7 +179,6 @@ uv run python scripts/build_text_tables.py
   subsamples where noted.
 - `GradientBoostingClassifier` is binary only.
 - Page “urgency” is a user-stated type policy, not a learned personal label.
-- AI assistance is disclosed in [`AI_ASSISTANCE.md`](AI_ASSISTANCE.md).
 
 ## Development
 
