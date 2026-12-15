@@ -9,6 +9,7 @@ from collections.abc import Sequence
 
 from backburner.evals.fare_rise import format_eval_summary, run_fare_rise_eval
 from backburner.product.triage import format_triage_summary, run_triage
+from backburner.web.server import serve as serve_web
 
 __all__ = ["main"]
 
@@ -64,6 +65,40 @@ def _build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Do not load examples/results/03_wait_models.json.",
     )
+
+    serve_cmd = sub.add_parser(
+        "serve",
+        help="Start the local Backburner web UI (stdlib HTTP server).",
+    )
+    serve_cmd.add_argument(
+        "--host",
+        default="127.0.0.1",
+        help="Bind address (default: 127.0.0.1).",
+    )
+    serve_cmd.add_argument(
+        "--port",
+        type=int,
+        default=8765,
+        help="TCP port (default: 8765).",
+    )
+    serve_cmd.add_argument(
+        "--max-train",
+        type=int,
+        default=None,
+        help=(
+            "Cap training rows for the fare-rise model "
+            f"(default: web session {20_000:,})."
+        ),
+    )
+    serve_cmd.add_argument(
+        "--max-test",
+        type=int,
+        default=None,
+        help=(
+            "Cap validation and test rows for the fare-rise model "
+            f"(default: web session {8_000:,})."
+        ),
+    )
     return parser
 
 
@@ -110,6 +145,15 @@ def main(argv: Sequence[str] | None = None) -> int:
         print()
         print(format_eval_summary(report))
         return 0 if report.ship_decision.ranking_useful else 1  # 2 only on run failure
+
+    if args.command == "serve":
+        serve_web(
+            host=args.host,
+            port=args.port,
+            max_train_rows=args.max_train,
+            max_eval_rows=args.max_test,
+        )
+        return 0
 
     parser.error(f"unknown command {args.command!r}")
     return 2
