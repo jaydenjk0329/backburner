@@ -1,0 +1,50 @@
+[
+  {
+    "method": "k-means",
+    "notebook": "07_saved_reads_kmeans_dbscan",
+    "params": "sample A (week of 2014-03-24); k=25, k-means++, n_init=10; PCA 20",
+    "n_points": 1238,
+    "n_clusters": 25,
+    "noise_share": null,
+    "silhouette": 0.6439400242714061,
+    "adjusted_rand_vs_story": 0.658547663065327,
+    "homogeneity_vs_story": 0.7859773014766017,
+    "completeness_vs_story": 0.812826251740537
+  },
+  {
+    "method": "DBSCAN",
+    "notebook": "07_saved_reads_kmeans_dbscan",
+    "params": "sample A (week of 2014-03-24); eps=0.041, min_samples=5, cosine; PCA 20",
+    "n_points": 1238,
+    "n_clusters": 31,
+    "noise_share": 0.14054927302100162,
+    "silhouette": 0.6967107137725986,
+    "adjusted_rand_vs_story": 0.5554579696613836,
+    "homogeneity_vs_story": 0.7532783264214472,
+    "completeness_vs_story": 0.7724494952915282
+  },
+  {
+    "method": "k-means",
+    "notebook": "07_saved_reads_kmeans_dbscan",
+    "params": "sample B (week of 2014-04-14); k=20, k-means++, n_init=10; PCA 20",
+    "n_points": 1177,
+    "n_clusters": 20,
+    "noise_share": null,
+    "silhouette": 0.6333271533519962,
+    "adjusted_rand_vs_story": 0.6195783268904088,
+    "homogeneity_vs_story": 0.8039056947810498,
+    "completeness_vs_story": 0.8255359680577701
+  },
+  {
+    "method": "DBSCAN",
+    "notebook": "07_saved_reads_kmeans_dbscan",
+    "params": "sample B (week of 2014-04-14); eps=0.033, min_samples=5, cosine; PCA 20",
+    "n_points": 1177,
+    "n_clusters": 28,
+    "noise_share": 0.12999150382327954,
+    "silhouette": 0.663143893482127,
+    "adjusted_rand_vs_story": 0.468274799285053,
+    "homogeneity_vs_story": 0.7621686235776467,
+    "completeness_vs_story": 0.7394086014823801
+  }
+]
