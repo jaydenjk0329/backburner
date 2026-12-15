@@ -64,6 +64,9 @@ jobs:
         run: uv sync --group dev
       - name: Unit tests, docstring examples and notebook structure checks
         run: uv run pytest --doctest-modules src tests --cov=backburner --cov-report=term-missing --cov-report=xml
+      - name: Product eval (fare-rise ship criteria)
+        if: matrix.python-version == '3.12'
+        run: uv run backburner eval
       - name: Upload coverage report
         if: matrix.python-version == '3.12'
         uses: actions/upload-artifact@v4

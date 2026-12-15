@@ -33,7 +33,3 @@ scikit-learn is a development dependency. It is used only in tests and in
 notebook cells labeled as reference comparisons, to check that the
 implementations in `src/backburner` agree with a mature library. No file
 under `src/` imports scikit-learn or SciPy, and CI enforces this.
-
-## AI assistance
-
-See [`AI_ASSISTANCE.md`](AI_ASSISTANCE.md).
