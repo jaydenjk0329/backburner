@@ -1,0 +1,314 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Backburner — product ops dashboard</title>
+  <style>
+    :root {
+      --foreground: #1a1a1a;
+      --muted: #5c5c5c;
+      --border: #d4d4d4;
+      --surface: #f7f7f5;
+      --card: #ffffff;
+      --accent: #c45c26;
+      --accent-dim: #e8d5c8;
+      --ship: #1b6b3a;
+      --ship-bg: #e6f2eb;
+      --kill: #9b1c1c;
+      --kill-bg: #fde8e8;
+      --font: "IBM Plex Sans", system-ui, -apple-system, sans-serif;
+      --mono: "IBM Plex Mono", ui-monospace, monospace;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: var(--font);
+      color: #1a1a1a;
+      background: #f7f7f5;
+      line-height: 1.45;
+      font-size: 15px;
+    }
+    .wrap { max-width: 1100px; margin: 0 auto; padding: 2rem 1.25rem 3rem; }
+    header {
+      border-bottom: 2px solid #1a1a1a;
+      padding-bottom: 1rem;
+      margin-bottom: 1.5rem;
+    }
+    header h1 {
+      font-size: 1.35rem;
+      font-weight: 600;
+      letter-spacing: -0.02em;
+    }
+    header .meta {
+      color: #5c5c5c;
+      font-size: 0.85rem;
+      margin-top: 0.35rem;
+    }
+    .verdict {
+      background: #1a1a1a;
+      color: #f7f7f5;
+      padding: 1.1rem 1.25rem;
+      margin-bottom: 1.75rem;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.75rem 1.5rem;
+    }
+    .verdict-label {
+      font-size: 0.7rem;
+      text-transform: uppercase;
+      letter-spacing: 0.12em;
+      color: #a8a8a8;
+    }
+    .verdict-text {
+      font-size: 1.25rem;
+      font-weight: 600;
+      letter-spacing: -0.02em;
+    }
+    .verdict-text .ship { color: #7dcea0; }
+    .verdict-text .kill { color: #f5a8a8; }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+      gap: 1.25rem;
+    }
+    .card {
+      background: #ffffff;
+      border: 1px solid #d4d4d4;
+      padding: 1.1rem 1.15rem;
+    }
+    .card h2 {
+      font-size: 0.75rem;
+      text-transform: uppercase;
+      letter-spacing: 0.1em;
+      color: #5c5c5c;
+      margin-bottom: 0.85rem;
+      font-weight: 600;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.88rem;
+    }
+    th, td {
+      text-align: left;
+      padding: 0.4rem 0.35rem;
+      border-bottom: 1px solid #ebebeb;
+    }
+    th {
+      font-weight: 600;
+      color: #5c5c5c;
+      font-size: 0.72rem;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+    }
+    td.num { text-align: right; font-variant-numeric: tabular-nums; font-family: var(--mono); }
+    tr.best td:first-child { font-weight: 600; }
+    .badge {
+      display: inline-block;
+      font-size: 0.65rem;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      padding: 0.15rem 0.4rem;
+      border-radius: 2px;
+    }
+    .badge.ship { background: #e6f2eb; color: #1b6b3a; }
+    .badge.kill { background: #fde8e8; color: #9b1c1c; }
+    .badge.ctx { background: #ebebeb; color: #5c5c5c; }
+    .bars { margin-top: 0.5rem; }
+    .bar-row {
+      display: grid;
+      grid-template-columns: 9.5rem 1fr 3.5rem;
+      gap: 0.5rem;
+      align-items: center;
+      margin-bottom: 0.55rem;
+      font-size: 0.82rem;
+    }
+    .bar-row span.label { color: #1a1a1a; }
+    .bar-track {
+      height: 10px;
+      background: #ebebeb;
+      position: relative;
+    }
+    .bar-fill {
+      height: 100%;
+      background: #c45c26;
+    }
+    .bar-fill.baseline { background: #8a8a8a; }
+    .bar-fill.win { background: #1b6b3a; }
+    .bar-fill.lose { background: #9b1c1c; opacity: 0.75; }
+    .bar-row span.pct {
+      text-align: right;
+      font-family: var(--mono);
+      font-size: 0.8rem;
+    }
+    .note {
+      font-size: 0.78rem;
+      color: #5c5c5c;
+      margin-top: 0.75rem;
+      border-left: 3px solid #c45c26;
+      padding-left: 0.6rem;
+    }
+    footer {
+      margin-top: 2rem;
+      font-size: 0.78rem;
+      color: #5c5c5c;
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <h1>Backburner · product gates</h1>
+      <p class="meta">Held-out test · frozen from <code style="font-family: var(--mono); font-size: 0.8rem;">examples/results/*.json</code> · ship 2026-12-15 · kill review 2027-01-15</p>
+    </header>
+
+    <div class="verdict" id="verdict-banner">
+      <div>
+        <div class="verdict-label">Release verdict</div>
+        <div class="verdict-text" id="verdict-line"></div>
+      </div>
+    </div>
+
+    <div class="grid">
+      <section class="card">
+        <h2>Fare estimate · MAE (USD)</h2>
+        <table id="fare-table"></table>
+        <p class="note">n_test = 15,000 itineraries · ticket + market features unless noted.</p>
+      </section>
+
+      <section class="card">
+        <h2>Page type · accuracy</h2>
+        <table id="page-table"></table>
+        <p class="note">n_test = 272 pages · urgency = user policy on type, not learned.</p>
+      </section>
+
+      <section class="card" style="grid-column: 1 / -1;">
+        <h2>Fare rise · ranking &amp; booking policy</h2>
+        <table id="wait-table"></table>
+        <p class="note">Policies with negative mean saving vs book-now are KILL as dollar advice; AUC is diagnostic only.</p>
+      </section>
+
+      <section class="card" style="grid-column: 1 / -1;">
+        <h2>Backlog attention · top 20% share of waiting cost</h2>
+        <div class="bars" id="attention-bars"></div>
+        <p class="note">Bootstrap 95% CI on flight ranking models (NB08). Random expectation = 20%.</p>
+      </section>
+    </div>
+
+    <footer>
+      Run gates: <code style="font-family: var(--mono);">uv run backburner eval</code> · Triage: <code style="font-family: var(--mono);">uv run backburner triage</code> · Spec: PRODUCT.md
+    </footer>
+  </div>
+
+  <script>
+    /* Embedded from examples/results/*.json — offline snapshot */
+    const METRICS = {
+      verdict: "Ship ranking · Kill booking-policy promises",
+      fare: [
+        { model: "Yesterday's trip median", notebook: "01", mae: 82.36328018474325 },
+        { model: "Linear regression", notebook: "01", mae: 70.88813774097906, best: true },
+        { model: "Linear regression", notebook: "02", mae: 70.93873039048597 },
+        { model: "KNN", notebook: "02", mae: 87.7473094451367 },
+        { model: "Decision tree", notebook: "02", mae: 71.04931537564498 },
+        { model: "Random forest", notebook: "02", mae: 67.93595184701205 },
+        { model: "Gradient boosting", notebook: "02", mae: 67.2781077372889, best: true }
+      ],
+      wait: [
+        { model: "Always book now", notebook: "03", roc_auc: null, saving: 0.0, policy: "baseline" },
+        { model: "Always wait", notebook: "03", roc_auc: null, saving: -21.497540103022256, policy: "kill" },
+        { model: "Logistic regression", notebook: "03", roc_auc: 0.7615224548628517, saving: -0.09607531051635743, policy: "kill" },
+        { model: "Decision tree", notebook: "04", roc_auc: 0.7606641792234353, saving: -0.8378953093210856, policy: "kill" },
+        { model: "Random forest", notebook: "04", roc_auc: 0.7804444789292526, saving: -0.16155465151468912, policy: "kill" },
+        { model: "Gradient boosting", notebook: "04", roc_auc: 0.7892052629429819, saving: -0.16570267016092935, policy: "kill" },
+        { model: "AdaBoost", notebook: "04", roc_auc: 0.7749291983783956, saving: -0.2492966246287028, policy: "kill" },
+        { model: "Neural network", notebook: "05", roc_auc: 0.775761916723216, saving: 0.004510699081420899, policy: "ctx" }
+      ],
+      pages: [
+        { model: "Most frequent class", accuracy: 0.08455882352941177 },
+        { model: "k-NN on TF-IDF", accuracy: 0.8933823529411765 },
+        { model: "k-NN on PCA", accuracy: 0.9117647058823529, best: true },
+        { model: "Logistic regression on TF-IDF", accuracy: 0.9117647058823529, best: true },
+        { model: "Logistic regression on PCA", accuracy: 0.8933823529411765 }
+      ],
+      backlog: [
+        { model: "Soonest departure first", value: 0.5093774082430458, ci_low: 0.49525152897060365, ci_high: 0.524696468488614, kind: "baseline" },
+        { model: "Rise probability", value: 0.5227497035917317, ci_low: 0.507647280030428, ci_high: 0.5353404804805367, kind: "win" },
+        { model: "Dollars at risk", value: 0.43468634812476, ci_low: 0.41962882288771103, ci_high: 0.45076675839326763, kind: "lose" },
+        { model: "Random order (expected)", value: 0.2, kind: "ref" },
+        { model: "Perfect foresight", value: 0.8017601685809043, kind: "ref" }
+      ],
+      pageBucket: {
+        baseline: 0.7095588235294118,
+        logistic: 0.9669117647058824
+      }
+    };
+
+    const fmtUsd = (x) => (x === null ? "—" : x.toFixed(2));
+    const fmtAuc = (x) => (x === null ? "—" : x.toFixed(3));
+    const fmtPct = (x) => (100 * x).toFixed(1) + "%";
+    const fmtMae = (x) => x.toFixed(1);
+
+    function policyBadge(policy) {
+      if (policy === "kill") return '<span class="badge kill">Kill advice</span>';
+      if (policy === "ctx") return '<span class="badge ctx">Context only</span>';
+      return '<span class="badge ship">Baseline</span>';
+    }
+
+    document.getElementById("verdict-line").innerHTML =
+      '<span class="ship">Ship ranking</span> · <span class="kill">Kill booking-policy promises</span>';
+
+    const fareTbody = METRICS.fare.map((r) => `
+      <tr class="${r.best ? "best" : ""}">
+        <td>${r.model} <span style="color:#5c5c5c">· NB${r.notebook}</span></td>
+        <td class="num">${fmtMae(r.mae)}</td>
+      </tr>`).join("");
+    document.getElementById("fare-table").innerHTML = `
+      <thead><tr><th>Model</th><th style="text-align:right">MAE</th></tr></thead>
+      <tbody>${fareTbody}</tbody>`;
+
+    const pageTbody = METRICS.pages.map((r) => `
+      <tr class="${r.best ? "best" : ""}">
+        <td>${r.model}</td>
+        <td class="num">${fmtPct(r.accuracy)}</td>
+      </tr>`).join("");
+    document.getElementById("page-table").innerHTML = `
+      <thead><tr><th>Model</th><th style="text-align:right">Accuracy</th></tr></thead>
+      <tbody>${pageTbody}</tbody>
+      <tfoot><tr><td colspan="2" style="padding-top:0.6rem;border:none;font-size:0.8rem;color:#5c5c5c">
+        Bucket agreement (NB08): logistic on TF-IDF ${fmtPct(METRICS.pageBucket.logistic)} vs majority ${fmtPct(METRICS.pageBucket.baseline)}
+      </td></tr></tfoot>`;
+
+    const waitTbody = METRICS.wait.map((r) => `
+      <tr>
+        <td>${r.model}</td>
+        <td class="num">${fmtAuc(r.roc_auc)}</td>
+        <td class="num">${fmtUsd(r.saving)}</td>
+        <td>${policyBadge(r.policy)}</td>
+      </tr>`).join("");
+    document.getElementById("wait-table").innerHTML = `
+      <thead><tr>
+        <th>Model</th>
+        <th style="text-align:right">ROC AUC</th>
+        <th style="text-align:right">Saving vs book now</th>
+        <th>Policy gate</th>
+      </tr></thead>
+      <tbody>${waitTbody}</tbody>`;
+
+    const maxBar = 0.85;
+    document.getElementById("attention-bars").innerHTML = METRICS.backlog.map((r) => {
+      const w = Math.min(100, (r.value / maxBar) * 100);
+      const cls = r.kind === "win" ? "win" : r.kind === "baseline" ? "baseline" : r.kind === "lose" ? "lose" : "";
+      const ci = r.ci_low != null
+        ? ` <span style="color:#5c5c5c;font-size:0.72rem">[${fmtPct(r.ci_low)}–${fmtPct(r.ci_high)}]</span>`
+        : "";
+      return `<div class="bar-row">
+        <span class="label">${r.model}</span>
+        <div class="bar-track"><div class="bar-fill ${cls}" style="width:${w}%"></div></div>
+        <span class="pct">${fmtPct(r.value)}${ci}</span>
+      </div>`;
+    }).join("");
+  </script>
+</body>
+</html>
