@@ -16,10 +16,10 @@ from backburner.datasets import (
     WAIT_NUMERIC_FEATURES,
     load_wait_splits,
     load_website_pages,
+    split_website_pages,
 )
 from backburner.evals.fare_rise import FareRiseEvalReport, evaluate_fare_rise_bundle
 from backburner.linear_models import LogisticRegression
-from backburner.model_selection import train_test_split
 from backburner.preprocessing import TfidfVectorizer
 from backburner.product.triage import TriageReport, _triage_from_bundle
 from backburner.product.wait_protocol import (
@@ -35,7 +35,7 @@ DEFAULT_MAX_EVAL_ROWS = 15_000
 
 TIME_SENSITIVE_TYPES = frozenset({"Travel", "E-Commerce", "News", "Sports"})
 
-_PAGE_ALPHA = 1e-4
+_PAGE_ALPHA = 1e-5  # Notebook 08, selected by validation accuracy.
 _PAGE_LOGISTIC_KW = {"alpha": _PAGE_ALPHA, "learning_rate": 5.0, "max_iter": 300}
 _VECTORIZER_KW = {
     "stop_words": "english",
@@ -90,18 +90,8 @@ def _triage_dict(report: TriageReport, *, top_n: int) -> dict[str, Any]:
 
 
 def _fit_page_backlog() -> dict[str, Any]:
-    pages = load_website_pages()
-    labels = pages["category"].to_numpy()
-    all_rows = np.arange(len(pages))
-    rest_rows, test_rows = train_test_split(
-        all_rows, test_size=0.20, stratify=labels, random_state=0
-    )
-    # Keep the same validation pages out of fitting as in notebook 08.
-    train_rows, valid_rows = train_test_split(
-        rest_rows, test_size=0.25, stratify=labels[rest_rows], random_state=0
-    )
-    train_pages = pages.iloc[train_rows]
-    pages = pages.iloc[test_rows]
+    split = split_website_pages(load_website_pages())
+    train_pages, pages = split.train, split.test
     vectorizer = TfidfVectorizer(**_VECTORIZER_KW)
     x_train = vectorizer.fit_transform(train_pages["text"].tolist()).astype(np.float64)
     y_train = train_pages["category"].to_numpy()
@@ -133,7 +123,7 @@ def _fit_page_backlog() -> dict[str, Any]:
         "time_sensitive_types": sorted(TIME_SENSITIVE_TYPES),
         "n_pages": len(pages),
         "n_train": len(train_pages),
-        "n_valid": len(valid_rows),
+        "n_valid": len(split.valid),
         "type_accuracy": _json_float(np.mean(predicted == actual)),
         "bucket_agreement": _json_float(np.mean(time_sensitive == actual_bucket)),
         "rows": rows,

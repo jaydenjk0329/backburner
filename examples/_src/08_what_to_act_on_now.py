@@ -59,6 +59,8 @@ from backburner.datasets import (
     WAIT_NUMERIC_FEATURES,
     load_wait_splits,
     load_website_pages,
+    split_website_pages,
+    website_hosts,
 )
 from backburner.decisions import (
     attention_curve,
@@ -67,7 +69,6 @@ from backburner.decisions import (
 )
 from backburner.linear_models import LogisticRegression
 from backburner.metrics import accuracy_score, bootstrap_metric, roc_auc_score
-from backburner.model_selection import train_test_split
 from backburner.plotting import model_color, role_color, use_style
 from backburner.preprocessing import TabularPreprocessor, TfidfVectorizer
 from backburner.product import attention_share_at_top as share_at_top
@@ -100,7 +101,7 @@ TOP_SHARE = 0.20  # "the student acts on the top 20% of the list"
 # dollars. It is negative when the fare fell.
 #
 # **Saved pages** (Kaggle `hetulmehta/website-classification`, CC0). One row
-# is one website with its cleaned text and one of 15 type labels such as
+# is one page with its cleaned text and one of 15 type labels such as
 # "Travel" or "News". The labels describe what kind of site it is.
 #
 # **No private browsing history.** The backlog in this notebook is assembled from
@@ -293,9 +294,12 @@ assert set(pages["category"]) >= TIME_SENSITIVE_TYPES, (
 # on the past, applied to later searches. Numeric features are standardized
 # and airports one-hot encoded with statistics from training rows only.
 #
-# **Pages** use the stratified 60 / 20 / 20 split of notebook 06 with the
+# **Pages** use the host-stratified 60 / 20 / 20 split of notebook 06 with the
 # same seed, so the test pages here are test pages there. The vocabulary and
 # the inverse document frequencies are learned from training pages only.
+# Intervals resample hosts to account for related pages. As a separate
+# application, this fit keeps empty training vectors and evaluates every
+# page in the test set.
 #
 # Validation chooses the page penalty and flight ranking. Notebook 03
 # supplies the flight model's training settings and the threshold chosen
@@ -318,20 +322,14 @@ print(
     f"Flight design matrix: {X_flight['train'].shape[0]:,} training rows x {X_flight['train'].shape[1]} columns"
 )
 
-# Page split: the same two stratified cuts and seed as notebook 06.
-page_labels = pages["category"].to_numpy()
-all_rows = np.arange(len(pages))
-rest_rows, page_test_rows = train_test_split(
-    all_rows, test_size=0.20, stratify=page_labels, random_state=SEED
-)
-page_train_rows, page_valid_rows = train_test_split(
-    rest_rows, test_size=0.25, stratify=page_labels[rest_rows], random_state=SEED
-)
+# All pages from the same host stay together, as in notebook 06.
+page_split = split_website_pages(pages, test_seed=SEED, validation_seed=SEED)
 page_parts = {
-    "train": pages.iloc[page_train_rows],
-    "valid": pages.iloc[page_valid_rows],
-    "test": pages.iloc[page_test_rows],
+    "train": page_split.train,
+    "valid": page_split.valid,
+    "test": page_split.test,
 }
+page_groups = website_hosts(page_split.test).to_numpy()
 
 vectorizer = TfidfVectorizer(
     stop_words="english", min_df=3, max_features=2000, sublinear_tf=True
@@ -597,7 +595,12 @@ page_summary = pd.DataFrame(
     index=["Baseline: most common type", "Logistic regression on TF-IDF"],
 )
 page_interval = bootstrap_metric(
-    accuracy_score, y_page["test"], page_pred, n_resamples=500, random_state=SEED
+    accuracy_score,
+    y_page["test"],
+    page_pred,
+    groups=page_groups,
+    n_resamples=500,
+    random_state=SEED,
 )
 bucket_predictions = {
     page_summary.index[0]: np.full_like(
@@ -607,7 +610,12 @@ bucket_predictions = {
 }
 bucket_intervals = {
     name: bootstrap_metric(
-        accuracy_score, true_bucket, prediction, n_resamples=500, random_state=SEED
+        accuracy_score,
+        true_bucket,
+        prediction,
+        groups=page_groups,
+        n_resamples=500,
+        random_state=SEED,
     )
     for name, prediction in bucket_predictions.items()
 }
@@ -620,7 +628,10 @@ print(
 page_summary
 
 # %%
-# The policy is a choice. How much does bucket agreement depend on it? Draw
+# Type accuracy is 89.5% on held-out hosts. The coarser policy agrees on
+# 97.5% because a type error often leaves the bucket unchanged. Three of
+# 79 time-sensitive pages are missed and four of 196 other pages are flagged.
+# How much does bucket agreement depend on the policy? Draw
 # many other policies with the same number of time-sensitive types and
 # recompute. Nothing is refit: only the type-to-bucket table changes.
 rng = np.random.default_rng(SEED)
@@ -873,8 +884,9 @@ print("Saved:", save_records("08_backlog", records).name)
 # an ordered list for review. They do not establish savings from waiting.
 #
 # For saved pages, predicting the type and applying a **stated**
-# time-sensitive policy reached about **97%** agreement with the same
-# policy applied to the true type, versus ~71% for always picking the most
+# time-sensitive policy reached **97.5%** agreement (268 of 275 pages,
+# host bootstrap interval 95.4–99.3%) with the same policy applied to
+# the true type, versus 71.3% for always picking the most
 # common type. That only says the type model is good enough for a coarse
 # act-now / can-wait bucket. It does **not** say which pages matter to a
 # particular person; urgency is the user's table, not a learned label.

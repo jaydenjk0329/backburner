@@ -19,7 +19,12 @@ from backburner.datasets._flights import (
     split_by_date,
 )
 from backburner.datasets._paths import data_dir, processed_path
-from backburner.datasets._text import load_news_headlines, load_website_pages
+from backburner.datasets._text import (
+    load_news_headlines,
+    load_website_pages,
+    split_website_pages,
+    website_hosts,
+)
 
 __all__ = [
     "FARE_BINARY_FEATURES",
@@ -42,4 +47,6 @@ __all__ = [
     "make_wait_table",
     "processed_path",
     "split_by_date",
+    "split_website_pages",
+    "website_hosts",
 ]

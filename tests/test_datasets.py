@@ -6,6 +6,9 @@ They are not presented anywhere as real data.
 
 from __future__ import annotations
 
+import hashlib
+from pathlib import Path
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -28,6 +31,8 @@ from backburner.datasets import (
     make_wait_table,
     processed_path,
     split_by_date,
+    split_website_pages,
+    website_hosts,
 )
 
 
@@ -267,6 +272,9 @@ def test_processed_path_reports_missing_file() -> None:
 
 def test_route_day_panel_contract() -> None:
     panel = load_flight_route_days()
+    assert len(panel) == 1_987_439
+    assert panel["n_itineraries"].sum() == 82_138_753
+    assert (panel["n_nonstop"] <= panel["n_itineraries"]).all()
     key = ["startingAirport", "destinationAirport", "flightDate", "searchDate"]
     assert not panel.duplicated(subset=key).any()
     assert (panel["min_fare"] > 0).all()
@@ -279,6 +287,8 @@ def test_route_day_panel_contract() -> None:
 
 def test_itinerary_sample_contract() -> None:
     sample = load_flight_itineraries()
+    assert len(sample) == 323_379  # 10 duplicate captures collapsed on load
+    assert sample["legId"].nunique() == 23_640
     assert not sample.duplicated(subset=["legId", "flightDate", "searchDate"]).any()
     assert sample["legId"].str.startswith("00").all()
     assert (sample["totalFare"] > 0).all()
@@ -377,3 +387,59 @@ def test_wait_periods_keep_all_outcomes_inside_their_windows(
     assert parts.train.searchDate.max() + offset < parts.valid.searchDate.min()
     assert parts.valid.searchDate.max() + offset < parts.test.searchDate.min()
     assert parts.test.searchDate.max() + offset == pd.Timestamp("2022-10-05")
+
+
+def test_processed_tables_match_publication_checksums() -> None:
+    root = Path(__file__).resolve().parents[1]
+    entries = (root / "data" / "SHA256SUMS").read_text(encoding="utf-8").splitlines()
+    verified = set()
+    for entry in entries:
+        digest, name = entry.split(maxsplit=1)
+        path = root / name
+        with path.open("rb") as stream:
+            actual = hashlib.file_digest(stream, "sha256").hexdigest()
+        assert actual == digest, name
+        verified.add(path)
+    assert verified == set((root / "data" / "processed").glob("*.parquet"))
+
+
+def test_website_split_preserves_every_page_and_separates_hosts() -> None:
+    pages = load_website_pages()
+    split = split_website_pages(pages)
+    parts = (split.train, split.valid, split.test)
+    assert [len(part) for part in parts] == [815, 269, 275]
+    assert all(set(part.category) == set(pages.category) for part in parts)
+    hosts = [set(website_hosts(part)) for part in parts]
+    assert [len(group) for group in hosts] == [790, 264, 264]
+    assert sum(map(len, hosts)) == len(set.union(*hosts)) == 1318
+    pd.testing.assert_frame_equal(pd.concat(parts).sort_index(), pages)
+    repeat = split_website_pages(pages, validation_seed=1)
+    pd.testing.assert_frame_equal(split.test, repeat.test)
+    assert not split.train.index.equals(repeat.train.index)
+    shuffled = split_website_pages(pages.sample(frac=1, random_state=1))
+    pd.testing.assert_frame_equal(split.test, shuffled.test.sort_index())
+
+
+def test_hostname_key_ignores_case_port_path_and_www() -> None:
+    pages = pd.DataFrame(
+        {
+            "url": [
+                "https://www.Example.org:443/about",
+                "http://example.org/?a=1",
+                "https://support.example.org/",
+            ]
+        }
+    )
+    assert website_hosts(pages).tolist() == [
+        "example.org",
+        "example.org",
+        "support.example.org",
+    ]
+
+
+@pytest.mark.parametrize("url", [None, "", "relative/path"])
+def test_web_split_rejects_missing_hosts(url) -> None:
+    with pytest.raises(ValueError, match="hostname|url"):
+        split_website_pages(pd.DataFrame({"url": [url], "category": ["News"]}))
+    with pytest.raises(ValueError, match="category"):
+        split_website_pages(pd.DataFrame({"url": ["https://example.org/"]}))

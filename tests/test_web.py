@@ -36,10 +36,10 @@ def test_dashboard_dict_serializable(fast_session: ProductSession) -> None:
     assert data["gates"]["ranking"] in {"KEEP", "KILL"}
     assert data["eval"]["ship_decision"]["ranking"] == data["gates"]["ranking"]
     pages = data["pages"]
-    assert (pages["n_train"], pages["n_valid"], pages["n_pages"]) == (815, 272, 272)
-    assert len(pages["rows"]) == 272
-    assert pages["bucket_agreement"] == pytest.approx(263 / 272, abs=5e-7)
-    assert pages["type_accuracy"] == pytest.approx(248 / 272, abs=5e-7)
+    assert (pages["n_train"], pages["n_valid"], pages["n_pages"]) == (815, 269, 275)
+    assert len(pages["rows"]) == 275
+    assert pages["bucket_agreement"] == pytest.approx(268 / 275, abs=5e-7)
+    assert pages["type_accuracy"] == pytest.approx(246 / 275, abs=5e-7)
     assert "advice" not in data["triage"]["rows"][0]
     assert data["triage"]["policy_claims_savings"] == (
         data["gates"]["policy"] == "KEEP"
