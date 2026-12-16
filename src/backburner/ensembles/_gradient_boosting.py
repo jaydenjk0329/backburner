@@ -519,6 +519,31 @@ class GradientBoostingClassifier(_BaseGradientBoosting, ClassifierMixin):
         raw = self.decision_function(X)
         return self.classes_[(raw > 0).astype(np.intp)]
 
+    def staged_predict_proba(self, X: ArrayLike) -> Iterator[NDArray[np.float64]]:
+        """Yield probabilities after each stage in fitted class order.
+
+        Parameters
+        ----------
+        X : array-like of shape (n_samples, n_features)
+            Features to score using each successive prefix of the ensemble.
+
+        Yields
+        ------
+        ndarray of shape (n_samples, 2)
+            Independent probability matrix after each tree is added.
+
+        Raises
+        ------
+        NotFittedError
+            If ``fit`` has not been called.
+        ValueError
+            If ``X`` is invalid or has the wrong number of features.
+        """
+        X_arr = self._check_predict_input(X)
+        for raw in self._staged_raw(X_arr):
+            positive = _sigmoid(raw)
+            yield np.column_stack((1.0 - positive, positive))
+
     def staged_predict(self, X: ArrayLike) -> Iterator[NDArray]:
         """Yield class predictions after each boosting stage.
 
