@@ -55,5 +55,6 @@ Docs / data / product
 | [#4](https://github.com/jaydenjk0329/backburner/pull/4) | Thin web UI (stretch) |
 | [#5](https://github.com/jaydenjk0329/backburner/pull/5) | Public MLP helpers + rubric-first README |
 | [#6](https://github.com/jaydenjk0329/backburner/pull/6) | Soft-risk strengthen: collab, disclosure, NB depth |
+| [#7](https://github.com/jaydenjk0329/backburner/pull/7) | Sole collaborator is the student author |
 
 Each merged PR carries a self-review comment and CI evidence.
