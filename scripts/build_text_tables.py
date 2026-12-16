@@ -1,12 +1,13 @@
 """Reduce the two public text datasets to small tables committed with the repo.
 
-Sources (both CC0: Public Domain)
----------------------------------
-* "Website Classification" by Hetul Mehta,
+Sources
+-------
+* "Website Classification" by Hetul Mehta (CC0),
   https://www.kaggle.com/datasets/hetulmehta/website-classification
   (1,408 scraped sites: URL, cleaned page text, one of 16 categories).
-* "News Aggregator Dataset", UCI Machine Learning Repository,
-  https://www.kaggle.com/datasets/uciml/news-aggregator-dataset
+* Fabio Gasparetti (2017), News Aggregator, UCI Machine Learning Repository,
+  CC BY 4.0, https://doi.org/10.24432/C5F61C. Downloaded from the mirror
+  https://www.kaggle.com/datasets/uciml/news-aggregator-dataset (listed CC0)
   (422,419 headlines from March to August 2014 with publisher, one of four
   topics, and a STORY id shared by articles covering the same event).
 
@@ -27,7 +28,7 @@ Outputs (written to ``--out``, default ``data/processed``)
 
 Usage
 -----
-    uv run python scripts/build_text_tables.py \
+    uv run --locked python scripts/build_text_tables.py \
         --websites data/raw/website_classification.csv \
         --news data/raw/uci-news-aggregator.csv --out data/processed
 """

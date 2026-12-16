@@ -1,51 +1,24 @@
 # Notices and attribution
 
-## Authorship and tools
+Jayden Kim · Rice University · CMOR 438 / INDE 577
 
-**Author.** Jayden Kim (Rice CMOR 438 / INDE 577 final project).
+AI coding assistants helped implement and test the algorithms, write the notebooks and documentation, and review changes.
 
-**AI-assisted development.** Coding assistants were used for drafting,
-refactoring, and mechanical edits under the author's direction. Every
-algorithm under `src/backburner/`, every teaching notebook under `examples/`,
-and every test was reviewed, executed, and accepted by the author. The
-numerical claims in notebooks come from executed outputs, not from unchecked
-model text. Assistants did not supply scikit-learn wrappers in place of the
-from-scratch NumPy implementations.
+## Course materials
 
-**Collaboration.** This is a single-author repository. Pull-request
-self-reviews follow [`docs/COLLABORATION.md`](docs/COLLABORATION.md), matching
-the course rule that a sole author reviews their own work.
+Randy R. Davila’s [project template](https://github.com/RandyRDavila/Data-Science-Machine-Learning-Project-Template)
+and [course materials](https://randyrdavila.github.io/Data-Science-Machine-Learning-Fall-2026/index.html)
+guided the repository structure and topics. The template is distributed
+under the MIT License, copyright © 2026 Randy Davila.
 
-## Course starter template
+## Data and software
 
-This project was built for Rice University CMOR 438 / INDE 577 (Data Science
-and Machine Learning). The assignment, its grading rubric and the expected
-repository layout (`src/`, `tests/`, `examples/`, `data/`, CI, README) come
-from the course starter template:
+The [MIT license](LICENSE) covers project code. The [data guide](data/README.md)
+records the sources, transformations, sampling decisions and checksums.
 
-- Randy R. Davila, *Data-Science-Machine-Learning-Project-Template*,
-  <https://github.com/RandyRDavila/Data-Science-Machine-Learning-Project-Template>,
-  MIT License, Copyright (c) 2026 Randy Davila.
+- Dillon Wong, [Flight Prices](https://www.kaggle.com/datasets/dilwong/flightprices), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Aggregated and sampled listings.
+- Hetul Mehta, [Website Classification](https://www.kaggle.com/datasets/hetulmehta/website-classification), [CC0](https://creativecommons.org/publicdomain/zero/1.0/). Filtered and truncated page text.
+- Fabio Gasparetti (2017), [News Aggregator](https://doi.org/10.24432/C5F61C), UCI Machine Learning Repository, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Sampled stories from the [Kaggle mirror](https://www.kaggle.com/datasets/uciml/news-aggregator-dataset).
 
-The template was used as a guide to what the project must contain. No
-algorithm, test or notebook in this repository was copied from it. The only
-file identical to the template is `.python-version` (the single line `3.12`).
-
-## Data
-
-The datasets are public and are redistributed here only as small processed
-samples. Sources, licenses, checksums and the exact processing steps are in
-[`data/README.md`](data/README.md).
-
-| Dataset | Source | License |
-| --- | --- | --- |
-| Flight Prices (Expedia search results, 2022) | Kaggle, `dilwong/flightprices` | CC BY 4.0 |
-| Website Classification | Kaggle, `hetulmehta/website-classification` | CC0 1.0 |
-| News Aggregator | UCI Machine Learning Repository, via Kaggle `uciml/news-aggregator-dataset` | CC0 1.0 |
-
-## Reference libraries
-
-scikit-learn is a development dependency. It is used only in tests and in
-notebook cells labeled as reference comparisons, to check that the
-implementations in `src/backburner` agree with a mature library. No file
-under `src/` imports scikit-learn or SciPy, and CI enforces this.
+Scikit-learn is used for reference comparisons in tests and labeled notebook
+cells. The package implements the estimators with NumPy.
