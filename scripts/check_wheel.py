@@ -26,7 +26,10 @@ from backburner.trees import DecisionTreeClassifier, DecisionTreeRegressor
 
 def main() -> None:
     """Fit every estimator family and verify that the web assets shipped."""
-    assert Path(backburner.__file__).resolve().is_relative_to(Path(sys.prefix))
+    # The virtual environment may be reached through a symlink on macOS.
+    package = Path(backburner.__file__).resolve()
+    prefix = Path(sys.prefix).resolve()
+    assert package.is_relative_to(prefix), f"{package} loaded outside {prefix}"
     X = np.array([[-2.0], [-1.9], [-1.8], [1.8], [1.9], [2.0]])
     y = np.array([0, 0, 0, 1, 1, 1])
     for model in (
