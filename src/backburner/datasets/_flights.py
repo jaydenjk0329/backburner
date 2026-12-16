@@ -22,6 +22,7 @@ import numpy as np
 import pandas as pd
 
 from backburner.datasets._paths import processed_path
+from backburner.validation import check_scalar
 
 __all__ = [
     "FARE_BINARY_FEATURES",
@@ -318,8 +319,8 @@ def make_wait_table(
     * the 1-day or 7-day look-back fare is missing:
       ``attrs["n_without_history"]``.
 
-    The surviving rows are therefore trips that were continuously listed,
-    which is a selection effect the notebooks state.
+    The surviving trips were listed at all four observation times. There
+    may still be gaps between these dates.
 
     Parameters
     ----------
@@ -343,10 +344,13 @@ def make_wait_table(
         If ``horizon`` is not a positive integer, ``rise_threshold`` is
         negative, a column is missing, or the trip key is not unique.
     """
-    if not isinstance(horizon, (int, np.integer)) or horizon < 1:
+    if (
+        isinstance(horizon, bool)
+        or not isinstance(horizon, (int, np.integer))
+        or horizon < 1
+    ):
         raise ValueError(f"horizon must be a positive integer; got {horizon!r}.")
-    if rise_threshold < 0:
-        raise ValueError(f"rise_threshold must be >= 0; got {rise_threshold!r}.")
+    check_scalar(rise_threshold, "rise_threshold", target_type=float, min_val=0.0)
     required = {
         "searchDate",
         "flightDate",
@@ -362,6 +366,10 @@ def make_wait_table(
         "distance_miles",
     }
     _require_columns(route_days, required)
+    for column in ("min_fare", "n_itineraries"):
+        values = route_days[column].to_numpy(dtype=float)
+        if not np.all(np.isfinite(values) & (values > 0)):
+            raise ValueError(f"{column} must contain finite positive values.")
     key = ["startingAirport", "destinationAirport", "flightDate"]
     if route_days.duplicated(subset=[*key, "searchDate"]).any():
         raise ValueError("route_days has duplicate (route, flightDate, searchDate).")
@@ -401,7 +409,11 @@ def make_wait_table(
     table["is_weekend_flight"] = (table["flightDate"].dt.day_of_week >= 5).astype(float)
     table["search_day_of_week"] = table["searchDate"].dt.day_of_week.astype(float)
     table["fare_change"] = table["future_min_fare"] / table["min_fare"] - 1.0
-    table["fare_rises"] = (table["fare_change"] > rise_threshold).astype(int)
+    # Compare the change in dollars, avoiding cancellation in e.g.
+    # 105 / 100 - 1 > 0.05, which is true in binary floating point.
+    current = table["min_fare"].astype(float)
+    change = table["future_min_fare"].astype(float) - current
+    table["fare_rises"] = (change > rise_threshold * current).astype(int)
 
     keep = [
         "searchDate",
@@ -613,8 +625,10 @@ def load_wait_splits(
     """Return the wait table split by search date, ready for modeling.
 
     Split rule: searches up to 2022-07-24 train, 2022-08-01 to 2022-08-24
-    validate, 2022-09-01 to 2022-09-28 test. The 7-day gaps mean a training
-    label (which looks 7 days ahead) never reaches into an evaluation period.
+    validate, 2022-09-01 to 2022-09-28 test for the seven-day default.
+    The gap before each new period is exactly ``horizon`` days, so no label
+    uses an observation from the following period. At most 30 days are
+    supported to leave at least one validation date in August.
 
     Parameters
     ----------
@@ -632,15 +646,18 @@ def load_wait_splits(
     DatasetSplits
         Frames with no missing values in the feature columns.
     """
+    check_scalar(horizon, "horizon", target_type=int, min_val=1, max_val=30)
     table = make_wait_table(load_flight_route_days(), horizon, rise_threshold)
+    # Each period can only use outcomes observed by its last day.
+    offset = pd.Timedelta(days=int(horizon))
     splits = split_by_date(
         table,
         "searchDate",
-        train_end="2022-07-24",
+        train_end=(pd.Timestamp("2022-07-31") - offset).date().isoformat(),
         valid_start="2022-08-01",
-        valid_end="2022-08-24",
+        valid_end=(pd.Timestamp("2022-08-31") - offset).date().isoformat(),
         test_start="2022-09-01",
-        test_end="2022-09-28",
+        test_end=(pd.Timestamp("2022-10-05") - offset).date().isoformat(),
     )
     train, valid, test = fill_distance_from_training_routes(
         splits.train, splits.valid, splits.test

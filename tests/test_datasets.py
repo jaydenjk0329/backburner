@@ -342,3 +342,38 @@ def test_text_tables_contract() -> None:
         "health",
     }
     assert not news.duplicated(subset=["story_id", "title"]).any()
+
+
+def test_wait_label_excludes_an_exact_threshold_tie() -> None:
+    days = pd.date_range("2022-06-01", periods=15).strftime("%Y-%m-%d")
+    fares = dict.fromkeys(days, 100.0)
+    fares[days[-1]] = 105.0
+    table = make_wait_table(_route_days(fares), rise_threshold=0.05)
+    assert table["fare_rises"].tolist() == [0]
+
+
+@pytest.mark.parametrize(
+    "column, bad", [("min_fare", 0), ("min_fare", np.inf), ("n_itineraries", 0)]
+)
+def test_wait_features_reject_invalid_denominators(column, bad) -> None:
+    frame = _route_days({"2022-06-01": 100.0})
+    frame[column] = bad
+    with pytest.raises(ValueError, match=column):
+        make_wait_table(frame)
+
+
+@pytest.mark.parametrize("horizon", [1, 7, 14, 30])
+def test_wait_periods_keep_all_outcomes_inside_their_windows(
+    monkeypatch, horizon
+) -> None:
+    # A complete toy panel makes every off-by-one error observable.
+    days = pd.date_range("2022-06-01", "2022-10-05").strftime("%Y-%m-%d")
+    panel = _route_days(dict.fromkeys(days, 100.0), flight="2022-10-31")
+    monkeypatch.setattr(
+        "backburner.datasets._flights.load_flight_route_days", lambda: panel
+    )
+    parts = load_wait_splits(horizon=horizon)
+    offset = pd.Timedelta(days=horizon)
+    assert parts.train.searchDate.max() + offset < parts.valid.searchDate.min()
+    assert parts.valid.searchDate.max() + offset < parts.test.searchDate.min()
+    assert parts.test.searchDate.max() + offset == pd.Timestamp("2022-10-05")
