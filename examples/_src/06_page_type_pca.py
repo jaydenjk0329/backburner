@@ -1461,8 +1461,24 @@ spread
 # - **Logistic regression was stopped on a fixed budget** of 300 steps
 #   before meeting its tolerance (section 6.4).
 
+# %%
+# Save the frozen test results for the offline report.
+records = [
+    {
+        "model": name,
+        "notebook": "06_page_type_pca",
+        "representation": representation[name],
+        "n_test": int(len(y_test)),
+        "accuracy": float(accuracy_score(y_test, pred)),
+        "macro_f1": float(f1_score(y_test, pred, average="macro")),
+    }
+    for name, pred in test_pred.items()
+]
+print(save_records("06_page_models", records).name)
+pd.DataFrame(records)
+
 # %% [markdown]
-# ## 9. What this lets the user decide
+# ## 9. Can a classifier decide where to file a saved page?
 #
 # A first pass at sorting saved pages by category is feasible. The
 # classifiers file about nine in ten pages correctly on previously
@@ -1480,19 +1496,3 @@ spread
 # browsing or a reservation about to expire. Judging urgency needs
 # additional information from the reader. Notebook 07 asks a related
 # question about grouping saved items without category labels.
-
-# %%
-# Save the frozen test results for the offline report.
-records = [
-    {
-        "model": name,
-        "notebook": "06_page_type_pca",
-        "representation": representation[name],
-        "n_test": int(len(y_test)),
-        "accuracy": float(accuracy_score(y_test, pred)),
-        "macro_f1": float(f1_score(y_test, pred, average="macro")),
-    }
-    for name, pred in test_pred.items()
-]
-print(save_records("06_page_models", records).name)
-pd.DataFrame(records)

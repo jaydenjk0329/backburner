@@ -117,7 +117,12 @@ def test_notebook_is_valid_and_matches_its_source(source: Path) -> None:
 
 @pytest.mark.parametrize("source", SOURCES, ids=IDS)
 def test_notebook_has_the_required_sections_in_order(source: Path) -> None:
-    markdown = "\n".join(_cells(_executed(source), "markdown"))
+    notebook = _executed(source)
+    last = notebook.cells[-1]
+    assert last.cell_type == "markdown" and "## 9." in last.source, (
+        "End with the answer to the applied question, after all result tables."
+    )
+    markdown = "\n".join(_cells(notebook, "markdown"))
     headings = re.findall(r"^## (\d+)\. (.+)$", markdown, flags=re.MULTILINE)
     numbers = [int(number) for number, _ in headings]
     assert numbers == sorted(numbers), f"Sections out of order: {numbers}"
@@ -218,8 +223,19 @@ def test_notebook_executes_from_a_clean_kernel(
         assert actual.keys() == expected.keys()
         for field, value in expected.items():
             if isinstance(value, float):
-                # Floating-point ties, PCA bases and stochastic optimizers can
-                # vary with the BLAS backend. Require finite results everywhere.
-                assert math.isfinite(actual[field])
-            elif field in {"model", "method", "task", "metric", "n_test", "n_points"}:
-                assert actual[field] == value
+                assert math.isfinite(actual[field]), (source, field)
+                # Reproduce the fixed numerical benchmarks. Tree ties, PCA
+                # bases and stochastic optimizers can vary by BLAS backend.
+                model = expected.get("model", "")
+                stable = model.startswith(("Baseline:", "Always ")) or model in {
+                    "Linear regression",
+                    "Logistic regression",
+                }
+                if stable or expected.get("task", "").startswith("flight ranking"):
+                    assert actual[field] == pytest.approx(value, abs=1e-6), (
+                        source,
+                        model,
+                        field,
+                    )
+            elif field not in {"params", "n_clusters"}:
+                assert actual[field] == value, (source, field)

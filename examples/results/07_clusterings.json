@@ -14,7 +14,7 @@
   {
     "method": "DBSCAN",
     "notebook": "07_saved_reads_kmeans_dbscan",
-    "params": "sample A (week of 2014-03-24); eps=0.041, min_samples=5, cosine; PCA 20",
+    "params": "sample A (week of 2014-03-24); eps=0.04082614715980604, min_samples=5, cosine; PCA 20",
     "n_points": 1238,
     "n_clusters": 31,
     "noise_share": 0.14054927302100162,
@@ -38,7 +38,7 @@
   {
     "method": "DBSCAN",
     "notebook": "07_saved_reads_kmeans_dbscan",
-    "params": "sample B (week of 2014-04-14); eps=0.033, min_samples=5, cosine; PCA 20",
+    "params": "sample B (week of 2014-04-14); eps=0.03331443661070621, min_samples=5, cosine; PCA 20",
     "n_points": 1177,
     "n_clusters": 28,
     "noise_share": 0.12999150382327954,

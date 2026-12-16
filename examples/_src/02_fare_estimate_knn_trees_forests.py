@@ -1142,11 +1142,11 @@ plt.show()
 importance.sort_values("Random forest", ascending=False).round(3).T
 
 # %% [markdown]
-# Both ensembles rank **log market median fare** first (28% of impurity
-# decrease in the forest), followed by distance and duration. Boosting spreads
-# weight more evenly across airports and lead time. Importance is measured on
-# training splits; it describes what the models **used**, not what is causally
-# necessary for pricing.
+# **Log market median fare** accounts for 28% of the forest's impurity
+# decrease and 15% of boosting's. Distance ranks second for the forest.
+# Duration ranks second for boosting, which also gives more weight to the
+# airports and lead time. These shares describe the fitted splits. They
+# cannot establish what causes an airline to change its prices.
 
 # %% [markdown]
 # ### 7.3 Is the error the same for every kind of ticket?
@@ -1209,14 +1209,16 @@ ax.legend()
 plt.show()
 
 # %% [markdown]
-# Errors are **not uniform**. Close-in tickets (1–7 days) show the largest MAE
-# for both linear regression (85.5 dollars) and boosting (75.9) and the most
-# negative bias (listed fare above the estimate), echoing notebook 01's markup
-# pattern. Nonstop itineraries are easier (boosting MAE 50.5 vs 73.1 with
-# connections). Low-cost carriers are not uniformly harder on MAE, but boosting
-# flips to positive bias there while linear regression still under-predicts.
-# The lead-time residual plot shows boosting **reduces** but does not remove
-# the close-in under-pricing linear regression had.
+# Tickets within a week of departure have the highest MAE in the lead-time
+# groups. The linear model misses by 85.3 dollars on average and boosting by
+# 75.9. Both tend to underestimate those fares. The table reports bias as
+# estimate minus listed fare, so a negative entry corresponds to a positive
+# residual in the plot.
+#
+# For boosting, MAE is 50.5 dollars on nonstop trips and 73.1 on connecting
+# trips. On low-cost carriers, both models overestimate fares on average,
+# by 1.1 dollars for linear regression and 7.4 for boosting. The model with
+# the lowest overall MAE can still introduce a larger bias for one group.
 
 # %% [markdown]
 # ### 7.4 Is the comparison sensitive to overlapping search dates?
@@ -1327,9 +1329,9 @@ ax.set_yticks(positions, split_table.index)
 ax.invert_yaxis()
 ax.set(
     xlabel="Validation MAE (USD)",
-    title="The same models under two ways of holding out data",
+    title="How the split changes validation error",
 )
-ax.legend()
+ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.17), ncol=2)
 plt.show()
 
 # %% [markdown]
@@ -1418,12 +1420,15 @@ axes[0].legend()
 plt.show()
 
 # %% [markdown]
-# Training months show negative bias (estimates below listed fares) as models
-# fit summer price levels. Test months stay near **67–70 dollars** MAE for the
-# frozen models, with a slight upward drift in bias into October–November as
-# medians fall. Nothing here screams catastrophic drift, but the models were
-# trained on earlier calendar months—deploying them on a new season would need
-# the same month-by-month check.
+# The models move in different directions as autumn fares fall. In October,
+# the linear model underestimates by 18.9 dollars on average. In November
+# it still underestimates by 14.4 dollars, while the forest overestimates by
+# 6.0 dollars. The forest's November MAE is lower than its October MAE
+# even though the sign of the bias changes.
+#
+# November contributes only 1,102 tickets, compared with 8,463 in September.
+# A month-by-month check on another season would help separate persistent
+# drift from changes in the mix of tickets.
 
 # %%
 # Save the headline test numbers for the project summary and the README.
@@ -1455,19 +1460,16 @@ records = [
 print("Saved:", save_records("02_fare_models", records).name)
 
 # %% [markdown]
-# ## 9. What this lets the user decide
+# ## 9. Which model helps a traveler decide whether a fare looks high?
 #
-# For "is this fare unusual for a ticket like this?", **gradient boosting and a
-# random forest** improve typical error by about **3–4 dollars** versus
-# notebook 01's linear model on held-out autumn flights (~67 vs ~71 dollars
-# MAE)—real, but smaller than day-to-day noise on many routes. They do **not**
-# replace the previous trip median as a sanity check; market features still
-# dominate. **KNN is not worth using** here: it loses to linear regression and
-# even to the simple median baseline on test data, and it is the model most
-# fooled by a random row split.
+# On autumn departures, **gradient boosting** reduced the typical absolute
+# error from 70.9 to 67.3 dollars. The **random forest** had the lowest
+# RMSE, which gives more weight to unusually large errors. An unlimited
+# tree or a single nearest neighbor looked attractive under a shuffled
+# split, but much less so on later departures.
 #
-# A reasonable next step for the traveler is still notebook 01's line or a
-# forest, with eyes open that **close-in** and **connecting** tickets carry
-# larger errors. For the project, notebook 03 can reuse the same preprocessing
-# and ask a different question—whether the fare will rise—not whether today's
-# level looks fair.
+# For a traveler, the larger gain comes from having recent prices for the
+# same trip. Adding them cut boosting MAE by about 35 dollars. A small gap
+# between today's fare and a model estimate is weak evidence of a bargain,
+# especially close to departure or on connecting trips. Notebook 03 asks
+# whether the lowest fare will rise over the next week.

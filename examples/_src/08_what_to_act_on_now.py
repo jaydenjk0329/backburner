@@ -670,6 +670,11 @@ print(
 )
 
 # %% [markdown]
+# The 500 alternative category rules give agreement from 92.7% to
+# 98.5%, with a median of 95.6%. Many category errors leave a page on
+# the same side of a two-way rule. The high agreement depends in part
+# on which categories the rule groups together.
+#
 # ### 7.4 One backlog, sorted
 #
 # A small mixed backlog drawn at random from the held-out rows, sorted the
@@ -804,6 +809,12 @@ plt.show()
 within
 
 # %% [markdown]
+# In every lead-time band the highest-ranked fifth has higher average
+# waiting cost than the band as a whole. For departures in 8–14 days
+# the difference is about 25 dollars per search. This comparison holds
+# the number of reviews within each band fixed. It answers a different
+# question from choosing 3,000 searches across the full September list.
+#
 # ### 8.2 The fare level moved between training and test
 
 # %%
@@ -820,6 +831,13 @@ drift = pd.DataFrame(
     }
 ).T
 drift
+
+# %% [markdown]
+# The average current fare fell from 171.33 dollars in training to 122.41
+# in September. Meanwhile the average cost of waiting rose from 5.85 to
+# 21.50 dollars. The mean predicted rise probability moved less than the
+# observed rate. Both changes make a dollar rule calibrated on the earlier
+# period difficult to transfer to a later month.
 
 # %%
 # Save the headline numbers for the README.
@@ -870,34 +888,27 @@ print("Saved:", save_records("08_backlog", records).name)
 # by Git. Use a separate untracked notebook outside the repository for any
 # personal exports and check its outputs before sharing.
 #
-# ## 9. What this lets the user decide
+# ## 9. How should a reader decide what to review first?
 #
-# On 15,000 September searches, the top fifth ranked by estimated rise
-# probability contained **52.3%** of net waiting cost. Earliest departure
-# captured **50.9%**, random selection would average 20%, and weighting
-# by current fare gave 43.5%. Perfect foresight would capture 80.2%.
-# The difference from sorting by date is too uncertain to claim an
-# improvement. The simpler ordering is a reasonable default.
+# **Flights.** On 15,000 September searches, the 3,000 with the highest
+# predicted rise probabilities accounted for 52.3% of net waiting cost.
+# The earliest departures accounted for 50.9%. The paired advantage of
+# 1.34 percentage points has a 95% interval from −0.44 to +2.74 points.
+# Sorting by departure date is a useful default. The model can help
+# prioritize trips with similar lead times. Neither comparison measures
+# money saved by viewing a list.
 #
-# Using the probability as a booking threshold loses about ten cents per
-# search on average versus booking immediately. These data support showing
-# an ordered list for review. They do not establish savings from waiting.
+# **Booking.** With the threshold chosen in August, the model's advice
+# cost about ten cents more per search than buying immediately. The
+# evidence gives a traveler little reason to change purchase timing.
 #
-# For saved pages, predicting the type and applying a **stated**
-# time-sensitive policy reached **97.5%** agreement (268 of 275 pages,
-# host bootstrap interval 95.4–99.3%) with the same policy applied to
-# the true type, versus 71.3% for always picking the most
-# common type. That only says the type model is good enough for a coarse
-# act-now / can-wait bucket. It does **not** say which pages matter to a
-# particular person; urgency is the user's table, not a learned label.
+# **Saved pages.** Applying the stated priority rule to predicted page
+# categories matched the same rule on the true categories for 268 of 275
+# pages (97.5%, host bootstrap interval 95.4–99.3%). Predicting the most
+# common type gave 71.3%. A reader would still have to specify which
+# categories matter and flag individual deadlines. Those preferences
+# were never observed in the page dataset.
 #
-# **What this does not support.** It does not recommend a booking day, a
-# seller, or a personal reading order. It does not claim that nonlinear
-# fare-rise models (notebooks 04–05) change the ranking story here; this
-# notebook uses the logistic model of notebook 03 so the dollars and the
-# ranking share one probability. Clusters from notebook 07 can make a long
-# reading list scannable, but they do not tell the user what to open first.
-#
-# **What to try next.** Check both rankings in another season, assess
-# calibration before combining fare and probability, and let readers
-# specify their own definition of a time-sensitive page.
+# These findings apply to a particular season and collection of pages.
+# A follow-up could test flight rankings on another season and ask readers
+# whether a category rule actually surfaces the pages they need.

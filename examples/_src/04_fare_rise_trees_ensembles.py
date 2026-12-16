@@ -927,12 +927,12 @@ plt.show()
 print("Importances rank features within this fit; they do not prove causation.")
 
 # %% [markdown]
-# ROC curves confirm the ranking gain: gradient boosting and the random forest
-# dominate logistic regression across false-positive rates. Impurity-based
-# importances put `days_to_departure` first (about 43% of the total), then
-# recent fare moves and price level features. That matches section 3, but
-# importances are **not causal**; they describe which splits the forest found
-# useful in one summer of listings.
+# Boosting and the forest have larger areas under the ROC curve than
+# logistic regression. A traveler with a specific tolerance for false
+# alarms would still need to compare the curves at that point. Roughly
+# 43% of the forest's impurity decrease comes from `days_to_departure`.
+# This describes how often and how effectively the forest splits on that
+# feature. It cannot establish the cause of a fare increase.
 
 # %% [markdown]
 # ### 7.2 Calibration
@@ -999,11 +999,11 @@ for bucket in lead_bucket.cat.categories:
 pd.DataFrame(subgroup_rows).set_index("lead time")
 
 # %% [markdown]
-# Within lead-time buckets, forest AUC stays near 0.60 to 0.69, below the
-# 0.780 measured overall, because much of the global ranking is "near versus
-# far" rather than fine separation at fixed lead time. Dollar outcomes are
-# mixed: small gains close to departure, a large loss (-\$0.47 per trip) for
-# 22–35 day trips where the forest tells many travelers to wait.
+# Within the four lead-time groups the forest scores 0.605 to 0.690 ROC
+# AUC, below its overall 0.780. Some of the separation comes from comparing
+# near and distant departures. The rule saves 11 cents per search at 8–14
+# days and loses 47 cents at 22–35 days. Those are subgroup estimates,
+# so a new rule based on them would need testing on a later period.
 
 # %% [markdown]
 # ## 8. Limits and failure modes
@@ -1079,36 +1079,6 @@ period_table
 # (0.591) even though August fares rose more often, so OOB is not a safe
 # substitute for a chronological validation month.
 
-# %% [markdown]
-# ## 9. What this lets the user decide
-#
-# **Question:** should I book now or wait seven days, and can trees or
-# ensembles answer that better than logistic regression?
-#
-# **What the results support.**
-#
-# - Ensembles rank September trips better than logistic regression in
-#   this sample. Gradient boosting reaches 0.789 ROC AUC, logistic
-#   regression 0.762, and the individual decision tree 0.761.
-# - Ensembles capture lead-time steps and interaction effects the linear model
-#   must smooth over; `days_to_departure` dominates forest importances.
-# - **Immediate booking** costs less on average than any fitted rule in
-#   this comparison. The extra cost ranges from \$0.10 per search for
-#   logistic regression to \$0.84 for a single tree. Always waiting costs
-#   an extra \$21.50. The forest's interval includes zero, so its observed
-#   loss alone cannot establish that it would cost more in another sample.
-#
-# **What they do not support.**
-#
-# - Treating predicted probabilities as calibrated frequencies, especially for
-#   AdaBoost vote scores.
-# - Expecting better classification to pay for itself without re-tuning when
-#   the share of rising fares drifts after training.
-#
-# **What to try next.** Notebook 05 tests a neural network on the same rows.
-# Combining an ensemble ranker with a weekly intercept update (notebook 03,
-# section 8.2) is another path not evaluated here.
-
 # %%
 NOTEBOOK = "04_fare_rise_trees_ensembles"
 
@@ -1180,3 +1150,23 @@ records = [
 path = save_records("04_wait_models", records)
 print(f"Wrote {path.name}")
 pd.DataFrame(records).drop(columns="notebook")
+
+# %% [markdown]
+# ## 9. Do the ensembles help decide when to book?
+#
+# **Gradient boosting ranks the searches best** among these models. Its
+# September ROC AUC is 0.789, compared with 0.762 for logistic regression
+# and 0.761 for a single tree. It also has the lowest log loss. Even the
+# forest, with a strong overall ranking, underestimates the September
+# rise rate by 10.7 percentage points.
+#
+# Buying immediately costs less on average than every fitted rule in
+# this sample. The extra cost ranges from 10 cents per search for logistic
+# regression to 84 cents for the single tree. The forest loses 16 cents
+# with a 95% interval for savings from −34 to +2 cents. That interval
+# includes zero. The single tree's interval lies entirely below zero.
+#
+# A better ranking alone gives little reason to delay a purchase. These
+# comparisons use the same September listings and require a price seven
+# days later, so they cannot tell us the cost of a sold-out flight.
+# Notebook 05 tests a neural network under the same conditions.

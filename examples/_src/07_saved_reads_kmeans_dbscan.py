@@ -1049,8 +1049,8 @@ with pd.option_context("display.float_format", "{:.4f}".format):
 # scikit-learn by about **2.4%** relative and the labelings agree at ARI
 # **0.93** (IDs may still be permuted). DBSCAN matches exactly on this run:
 # **31** clusters, **14.1%** noise, ARI **1.0** vs scikit-learn. Remaining
-# k-means gaps are restarts and floating-point ties; they do not enter the
-# silhouette or `story_id` scores above.
+# k-means differences can arise from initialization and ties. Only the
+# package predictions enter the evaluation below.
 
 # %% [markdown]
 # ## 7. Evaluation
@@ -1131,6 +1131,9 @@ evaluation = pd.DataFrame(
         evaluate(f"k-means (k={best_k})", km_labels, X_a, story_a),
         evaluate("DBSCAN, all headlines (noise as one group)", db_labels, X_a, story_a),
         evaluate(
+            "k-means, same subset as DBSCAN", km_labels, X_a, story_a, mask=~is_noise
+        ),
+        evaluate(
             "DBSCAN, clustered headlines only", db_labels, X_a, story_a, mask=~is_noise
         ),
     ]
@@ -1155,29 +1158,32 @@ pd.DataFrame(
 ).T
 
 # %% [markdown]
-# Against the aggregator's `story_id` reference, both methods beat the
-# trivial groupings on adjusted Rand index. **k-means ($k=25$)** scores
-# **ARI 0.659** with homogeneity 0.786 and completeness 0.813, and mean
-# silhouette 0.644. **DBSCAN** has higher silhouette on placed points
-# (0.697) but **ARI 0.555** when noise counts as its own group, because 14%
-# of headlines are left unmatched to any story. Scoring only headlines DBSCAN
-# placed raises ARI to **0.774** with homogeneity and completeness both 0.867
-# — better story agreement than k-means, at the cost of an explicit unmatched
-# set.
+# On all 1,238 headlines the adjusted Rand index is **0.659 for k-means**
+# and **0.555 for DBSCAN** when its 174 unassigned headlines form one
+# group. Combining those unrelated items counts many extra pairs as being
+# in the same story. That choice affects the score.
 #
-# Broad `topic` labels align much less well (ARI about 0.17–0.22): clusters
-# follow events, not the four topic buckets. That is expected; `topic` is a
-# coarser outside reference, not something the user asked for.
+# On the 1,064 headlines DBSCAN placed, its ARI rises to **0.774**.
+# The matching k-means row uses those exact headlines, with both sets of
+# assignments fixed. This comparison asks how well the methods group
+# the items DBSCAN accepts. It leaves out the cost of an unsorted pile.
+#
+# Both methods align more closely with individual stories than with the
+# four broad topics. Two headlines can both be about entertainment while
+# covering entirely different events.
 
 # %% [markdown]
 # ### 7.2 How certain are these numbers?
 #
-# Two sources of variation can be measured. **Which headlines happened to
-# be in the sample:** a bootstrap resamples the headlines with their fixed
-# cluster labels and recomputes the ARI against `story_id`. **Where k-means
-# started:** ten complete k-means fits (10 restarts each) from different
-# seeds, compared with each other and with the reference. DBSCAN has no
-# random step, so it has only the first kind.
+# The first check resamples headlines with both sets of assignments fixed.
+# Each resample uses the same headlines for both algorithms, so their
+# difference is paired. Headlines about one event can be near duplicates.
+# To check how much a single event matters, also remove each reference
+# story in turn and recompute the difference on the remaining headlines.
+#
+# A second check repeats k-means with ten seeds, using ten restarts per
+# seed. DBSCAN has no random step for a fixed input order. Reordering
+# points can change how a border point shared by two clusters is assigned.
 
 # %%
 km_interval = bootstrap_metric(
@@ -1196,6 +1202,37 @@ db_placed_interval = bootstrap_metric(
 print(f"ARI vs story, k-means:                     {km_interval}")
 print(f"ARI vs story, DBSCAN all headlines:        {db_interval}")
 print(f"ARI vs story, DBSCAN clustered headlines:  {db_placed_interval}")
+
+
+# Keep both predictions for each headline together when resampling.
+def ari_difference(reference: np.ndarray, predictions: np.ndarray) -> float:
+    """ARI of k-means minus ARI of DBSCAN for the same headlines."""
+    return adjusted_rand_score(reference, predictions[:, 0]) - adjusted_rand_score(
+        reference, predictions[:, 1]
+    )
+
+
+paired_labels = np.column_stack([km_labels, db_labels])
+for label, keep in [
+    ("all headlines", np.ones(len(story_a), dtype=bool)),
+    ("DBSCAN subset", ~is_noise),
+]:
+    gap = bootstrap_metric(
+        ari_difference,
+        story_a[keep],
+        paired_labels[keep],
+        n_resamples=500,
+        random_state=SEED,
+    )
+    print(f"Paired ARI difference, {label}: {gap}")
+
+without_one = []
+for story in np.unique(story_a):
+    keep = story_a != story
+    without_one.append(ari_difference(story_a[keep], paired_labels[keep]))
+print(
+    f"Range after omitting one story at a time: {min(without_one):.3f} to {max(without_one):.3f}"
+)
 
 seed_fits = [
     KMeans(n_clusters=best_k, n_init=N_INIT, random_state=seed).fit(X_a)
@@ -1218,17 +1255,21 @@ display(seed_table)
 seed_table.agg(["min", "max", "mean", "std"])
 
 # %% [markdown]
-# Bootstrap resampling of headlines gives k-means **ARI 0.659 (95% CI 0.616 to
-# 0.714)** and DBSCAN **0.555 (0.510 to 0.611)** on all headlines, or **0.774
-# (0.739 to 0.818)** on placed points only. The intervals overlap enough that
-# one should not treat 0.659 and 0.555 as a definitive ranking without noting
-# the noise penalty.
+# Counting every headline, k-means leads by **0.103 ARI** (paired 95%
+# interval 0.067 to 0.135). Removing one story at a time leaves a gap
+# between 0.090 and 0.113. No single story explains the result.
 #
-# Ten k-means refits with different seeds change ARI only from 0.631 to 0.677
-# (silhouette 0.616 to 0.644). Every refit agrees with the seed-0 labels
-# at ARI 0.89 or higher. Inertia varies more (114 to 135) but the kept
-# best-of-ten run is stable enough for this week. DBSCAN is deterministic
-# given `eps` and `min_samples`.
+# On the same 1,064 headlines that DBSCAN assigned, the scores are
+# **0.777 versus 0.774**. The paired gap of 0.003 has an interval from
+# −0.007 to 0.013. Most of the full-sample difference comes from how the
+# methods handle the remaining 174 headlines. These intervals apply to
+# the fitted labels. Dependence within events can make a headline
+# bootstrap too narrow, and a new week can have a different mix of stories.
+#
+# Across ten seeds, k-means ARI against the reference ranges from 0.631
+# to 0.677. Agreement with the seed-0 labels stays at or above 0.89.
+# The choice of how to count unassigned headlines matters more here than
+# this change of seed.
 
 # %% [markdown]
 # ### 7.3 Are large and small stories recovered equally well?
@@ -1286,16 +1327,16 @@ recovery.groupby("story size", observed=True).agg(
 )
 
 # %% [markdown]
-# Recovery depends on how many headlines a reference story has. **k-means**
-# keeps 87% of headlines from medium-sized stories (16–40) together on
-# average, but only 78% for the smallest and largest buckets, and touches
-# about three clusters per story for large ones. **DBSCAN** does better on
-# medium and large stories when a headline is placed (83% and 73% kept
-# together) but leaves **36% of headlines in short stories as noise**, so
-# brief threads are often not recovered as groups at all.
+# Each story carries equal weight in these averages. For medium-sized
+# stories (16–40 headlines), the largest matching cluster contains 87% of
+# each story on average for k-means and 83% for DBSCAN. For large stories
+# these numbers fall to 78% and 73%. A large story touches about four
+# k-means clusters on average.
 #
-# `story_id` is the reference, not the user's filing preference; a three-line
-# story the aggregator split may still be one pile a reader wants.
+# The nine short stories are where DBSCAN loses the most coverage.
+# On average 36% of a short story's headlines are marked as noise.
+# A reader looking for a small thread might miss it entirely if the
+# interface hides unassigned items.
 
 # %% [markdown]
 # ### 7.4 Does the recipe hold on a different week?
@@ -1679,40 +1720,9 @@ dimension_table
 # - **Duplicate titles** (four in sample A) receive the same vector and can
 #   inflate cluster density without adding distinct reading.
 
-# %% [markdown]
-# ## 9. What this lets the user decide
-#
-# **What the result supports.** For a week's worth of saved headlines
-# (about 1,200 items), text clustering finds groups that line up modestly
-# with an independent event reference: k-means **ARI 0.66**, DBSCAN **0.56**
-# when noise is held to account, **0.77** on headlines DBSCAN actually
-# grouped. Several clusters are plainly skimmable — a celebrity obituary
-# thread, a gas-price week, a film release — and DBSCAN's **14% noise**
-# pile is a usable "nowhere obvious" bucket instead of hiding those items in
-# a oversized k-means cluster.
-#
-# **What it does not support.**
-#
-# - **It does not choose priority.** Grouping says what might be read
-#   together, not what matters first.
-# - **It does not match `story_id` reliably enough to automate clearing a
-#   list.** Merges like k-means cluster 3, splits of large stories, and
-#   week-to-week ARI swings (section 7.4) mean many items would be misfiled
-#   if clusters were treated as truth.
-# - **Neither method wins on every score.** k-means is simpler and assigns
-#   everyone; DBSCAN is sharper on placed headlines but abandons short
-#   threads and depends strongly on `eps` (section 8.2).
-# - **It does not transfer unchanged to other text.** Personal saves, other
-#   languages, and full articles are out of scope for this table.
-#
-# **What to try next.** Show clusters with example headlines and let the user
-# merge or split; keep DBSCAN noise visible rather than forcing assignment.
-# Re-run when the list grows, accepting that $k$ and `eps` may move. Notebook
-# 08 turns to timing: when a grouped item becomes worth acting on.
-
 
 # %%
-# Headline results, read by the README table and the last notebook. Scores
+# Save results for the offline report and the README summary. Scores
 # against story_id are an outside reference, not ground truth. For DBSCAN the
 # silhouette covers clustered headlines only and the reference scores cover
 # all headlines with noise counted as one group.
@@ -1746,7 +1756,7 @@ records = [
     ),
     record(
         "DBSCAN",
-        f"sample A (week of 2014-03-24); eps={eps:.3f}, min_samples={MIN_SAMPLES}, cosine; PCA {N_COMPONENTS}",
+        f"sample A (week of 2014-03-24); eps={eps!r}, min_samples={MIN_SAMPLES}, cosine; PCA {N_COMPONENTS}",
         db_labels,
         X_a,
         story_a,
@@ -1760,7 +1770,7 @@ records = [
     ),
     record(
         "DBSCAN",
-        f"sample B (week of 2014-04-14); eps={eps_b:.3f}, min_samples={MIN_SAMPLES}, cosine; PCA {N_COMPONENTS}",
+        f"sample B (week of 2014-04-14); eps={eps_b!r}, min_samples={MIN_SAMPLES}, cosine; PCA {N_COMPONENTS}",
         dbscan_b.labels_,
         X_b,
         story_b,
@@ -1768,3 +1778,22 @@ records = [
 ]
 print(save_records("07_clusterings", records).name)
 pd.DataFrame(records).drop(columns="notebook")
+
+# %% [markdown]
+# ## 9. Can grouping help a reader decide what to read together?
+#
+# **Yes, with a way to correct the groups.** On the first week's 1,238
+# headlines, k-means assigns every item and reaches ARI 0.659 against the
+# aggregator's stories. Some groups give a reader a useful shortcut, such
+# as a cluster about gas prices. Another contains 142 headlines from
+# 28 different stories. Automatically clearing a whole cluster could
+# discard unrelated articles.
+#
+# DBSCAN leaves 14% of headlines unassigned. A reader could scan that
+# pile separately, especially for stories with few headlines. Its
+# all-headline ARI drops from 0.555 in the first week to 0.468 in the
+# second, so coverage and agreement deserve a fresh check on another list.
+#
+# These groups suggest which headlines cover a common event. They say
+# little about what matters to a particular reader. Notebook 08 examines
+# what a priority rule would have to specify.

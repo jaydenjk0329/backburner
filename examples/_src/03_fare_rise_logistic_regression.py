@@ -1483,49 +1483,6 @@ print(
 # - *One summer, one seller.* All fares are Expedia listings from April to
 #   October 2022, between 16 large US airports.
 
-# %% [markdown]
-# ## 9. What this lets the user decide
-#
-# **The question was:** will the cheapest fare for my trip be higher in
-# seven days, and should I therefore book now or wait?
-#
-# **What the results support.**
-#
-# - Logistic regression ranks trips by their chance of a rise clearly better
-#   than chance on a later month (test ROC AUC 0.762, 95% interval 0.754 to
-#   0.769), and improves log-loss and the Brier score over a constant
-#   prediction. Most of that ranking is lead time: closer to departure,
-#   fares rise more often.
-# - "Always wait" is a bad rule in this data. It cost \$21.50 per trip on
-#   the test month.
-# - **The model did not establish a saving over immediate booking.**
-#   Its threshold rule saved \$0.70 per trip on the
-#   validation month and lost \$0.10 per trip on the test month (95% interval
-#   -\$0.27 to +\$0.09). That interval includes zero.
-#
-# **What they do not support.**
-#
-# - Using the model's probabilities at face value. They ran 7.5 percentage
-#   points low in the test month, because the share of rising fares moved
-#   from 45.5% in training to 57.6%.
-# - Any claim about savings from waiting. A good classification score did
-#   not become money, because the trips the model told to wait rose and fell
-#   about equally often and by about the same amount.
-# - Conclusions beyond one-way fares between 16 US airports in the summer of
-#   2022, for trips at least eight days out that stayed listed.
-#
-# **What to try next.**
-#
-# - Notebook 04 (trees and ensembles) and notebook 05 (a neural network) can
-#   represent the staircase in lead time and the V-shape in recent fare
-#   changes that a linear log-odds model cannot. They use the same rows and
-#   the same scoring, so their dollar outcome is directly comparable with
-#   the \$0.10 loss here.
-# - Predict the expected change in dollars instead of the chance of a rise,
-#   so the decision can weigh the size of the move.
-# - Re-estimate the intercept each week from the latest searches with known
-#   outcomes, to follow the base rate.
-
 # %%
 # Save the headline test numbers for the project-level comparison. The same
 # keys are written by notebooks 04 and 05.
@@ -1576,3 +1533,27 @@ records = [
 path = save_records("03_wait_models", records)
 print(f"Wrote {path.name}")
 pd.DataFrame(records).drop(columns="notebook")
+
+# %% [markdown]
+# ## 9. Can a rise probability help a traveler decide when to book?
+#
+# **It helps identify trips at risk of a rise.** The September ROC AUC
+# is 0.762 (95% interval 0.754–0.769), and the logistic model improves on
+# a constant forecast in log loss and Brier score. It still predicts a
+# mean rise probability of 50.1% when 57.6% of fares actually rose.
+#
+# **The booking rule fails to show a reliable saving.** Waiting a week on
+# every search cost an extra 21.50 dollars per search on average. The
+# threshold chosen in August saved 70 cents per search that month and
+# lost 10 cents in September. The September interval for mean savings
+# runs from a loss of 27 cents to a gain of 9 cents.
+#
+# Of the 3,681 searches the rule flagged for waiting, 44.7% had no price
+# change. Fares fell for 27.1% and rose for 28.2%, with similar average
+# amounts in each direction. A traveler would need evidence about the
+# size of those changes before entrusting a purchase to this rule.
+#
+# The comparison covers trips with a later listing and at least eight
+# days to departure in one season. Notebooks 04 and 05 test whether
+# trees and a neural network can capture the nonlinear effects of lead
+# time and recent price movements on the same searches.

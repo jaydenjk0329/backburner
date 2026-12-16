@@ -627,10 +627,11 @@ valid_scores = pd.DataFrame(valid_rows).T
 valid_scores
 
 # %% [markdown]
-# Reading the validation table from the top:
+# The validation errors show which features carry useful information.
 #
-# - The overall median has an $R^2$ just below zero, as a constant must on
-#   later data. Knowing the route cuts the error by about a sixth.
+# - The overall training median has an $R^2$ just below zero. A constant
+#   forecast can at best tie the validation mean under squared error.
+#   Using the route median cuts MAE by about a sixth.
 # - **Previous trip median is a strong baseline.** With no model at all it
 #   is off by about 83 dollars, better than the ticket-only regression (about
 #   99 dollars). The ticket features describe what kind of ticket this is,
@@ -1145,21 +1146,16 @@ ax.legend(loc="lower left")
 plt.show()
 
 # %% [markdown]
-# Median listed fares fell from about 350 to 370 dollars for June and July
-# flights to about 260 for September and October. The ticket-only model has
-# no way to know that. It learned summer prices, and on later flights it
-# overestimates by 34 to 60 dollars on average. Nothing about the model
-# changed; the price level did.
+# Median fares for June and July departures were around 350–373 dollars.
+# By September and October they were close to 260 dollars. The model with
+# only ticket features overestimates fares by 34 to 60 dollars per month
+# on average from August through November.
 #
-# The market-aware model sees a recent price for the same trip, so its bias
-# stays between about -3 and -19 dollars after the training period, the same
-# range as during it. This is the main lesson of the notebook: for a price
-# that moves with the season, a feature that carries the current level
-# matters more than any refinement of the model.
-#
-# The limit that remains: the market feature only exists when the trip was
-# listed on an earlier day in the past week, and this model has only been
-# tested on the five months after its training period, within one year.
+# The model that uses recent prices for the same trip underestimates by
+# 3 to 19 dollars over those months. It adjusts to the lower price level,
+# although it still misses some changes. This comparison only covers trips
+# with a listing in the preceding week. It spans one validation month
+# (August) and three test months (September through November) in 2022.
 #
 # ### 8.2 The model underestimates close-in tickets
 
@@ -1341,43 +1337,28 @@ print("Saved:", save_records("01_fare_models", records).name)
 # Shuffling put 5,719 itineraries on both sides. Ticket-only MAE fell from
 # 98.51 to 95.44 dollars, while MAE with market prices rose from 73.56 to
 # 78.48. Mixing months can move the estimate either way. Holding out
-# August departures better reflects the
-# question about new departures. Notebook 02 tests whether flexible models
+# August departures better reflects the question about new departures.
+# Notebook 02 tests whether flexible models
 # are more sensitive to this choice.
 #
-# ## 9. What this lets the user decide
+# ## 9. Can a traveler decide whether a fare looks unusual?
 #
-# **The question was:** is the price on this ticket normal for a ticket like
-# it?
+# A traveler can use the estimate to spot a large price difference. Nine
+# in ten test fares fell within 148 dollars of the prediction. A larger
+# gap is worth investigating, although the cheapest and most expensive
+# tickets have very different error ranges.
 #
-# **What the result supports.**
+# The model with recent market prices misses by 71 dollars on average,
+# about 27.5% of the median test fare. That improves on the previous trip
+# median by 11 dollars. Yet both approaches put only about half of tickets
+# within 20% of the listed fare. A 10% gap alone offers little evidence
+# of overpricing.
 #
-# - A linear model that knows the ticket's attributes and the trip's recent
-#   price level estimates the listed fare with a typical error of about 71
-#   dollars on later flights, 27.5% of the median test fare of 258 dollars.
-#   That is about 11 dollars better than the no-model rule "assume it costs
-#   the last observed median for this trip".
-# - That is enough to flag a clear outlier. Nine in ten test tickets were
-#   within 148 dollars of the estimate, so a listed fare further from it than
-#   that is unusual and worth a second look.
-# - The model also gives a readable account of what moves a fare: the trip's
-#   price level first, then fare class, stops and airline.
+# The model tends to underestimate tickets in the last week by about
+# 31 dollars. On low-cost carriers the error is large relative to the
+# fare. The sample covers one-way listings among 16 US airports on one
+# website in 2022. Other routes and seasons need their own checks.
 #
-# **What it does not support.**
-#
-# - It cannot call a fare 10% or 20% too high. Only about half of the
-#   estimates are within 20% of the listed fare, and the simple baseline does
-#   as well on that measure.
-# - It is least reliable in the cases a hurried traveler cares most about:
-#   tickets in the last week before departure, which it underestimates by
-#   about 31 dollars on average, and low-cost carriers, where the error is a
-#   larger share of the fare.
-# - It says what a ticket costs now. It does not say whether to wait.
-# - The data are one-way tickets between 16 large US airports on one website
-#   in mid-2022. Nothing here has been tested on other routes, sellers or
-#   years.
-#
-# **What to try next.** Notebook 02 asks whether models that can bend (k-nearest
-# neighbors, regression trees, random forests) capture the close-in markup
-# that the straight line misses. Notebook 03 takes up the decision the user
-# actually faces: will the cheapest fare for this trip be higher in a week?
+# Notebook 02 tests whether neighbors and tree ensembles can capture the
+# price jump close to departure. Notebook 03 asks whether the lowest fare
+# for the same trip will be higher in a week.
