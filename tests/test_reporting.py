@@ -13,7 +13,7 @@ from backburner import reporting
 @pytest.fixture(autouse=True)
 def _isolated_results_dir(tmp_path, monkeypatch) -> None:
     """Point the results folder at a temp dir so tests never touch the repo."""
-    monkeypatch.setattr(reporting, "results_dir", lambda: tmp_path)
+    monkeypatch.setenv("BACKBURNER_RESULTS_DIR", str(tmp_path))
 
 
 def test_roundtrip_and_numpy_scalars(tmp_path) -> None:
@@ -44,6 +44,8 @@ def test_non_finite_numbers_become_null(tmp_path) -> None:
 def test_invalid_names(name) -> None:
     with pytest.raises(ValueError, match="Invalid results name"):
         reporting.save_records(name, [{"a": 1}])
+    with pytest.raises(ValueError, match="Invalid results name"):
+        reporting.load_records(name)
 
 
 def test_invalid_records() -> None:
@@ -60,3 +62,19 @@ def test_invalid_records() -> None:
 def test_missing_file_points_to_the_build_command() -> None:
     with pytest.raises(FileNotFoundError, match="build_notebooks"):
         reporting.load_records("never_written")
+
+
+@pytest.mark.parametrize("rows", [{}, [], [{}], [{"a": []}], [{"a": 1}, {"b": 2}]])
+def test_load_rejects_corrupt_result_shapes(rows, tmp_path) -> None:
+    (tmp_path / "invalid.json").write_text(json.dumps(rows), encoding="utf-8")
+    with pytest.raises((TypeError, ValueError)):
+        reporting.load_records("invalid")
+
+
+def test_read_does_not_create_an_output_directory(tmp_path, monkeypatch) -> None:
+    nested = tmp_path / "results"
+    monkeypatch.setenv("BACKBURNER_RESULTS_DIR", str(nested))
+    with pytest.raises(FileNotFoundError):
+        reporting.load_records("missing")
+    assert not nested.exists()
+    assert reporting.save_records("record", [{"n": 1}]) == nested / "record.json"
