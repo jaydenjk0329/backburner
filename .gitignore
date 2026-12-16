@@ -12,6 +12,8 @@ build/
 dist/
 *.egg-info/
 coverage.xml
+.coverage
+.coverage.*
 htmlcov/
 
 # Raw downloads and anything personal (for example an exported browser

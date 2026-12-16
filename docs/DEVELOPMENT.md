@@ -63,8 +63,8 @@ in the implementation or explained in the test.
 ## Commands
 
 ```bash
-uv sync --locked
-uv run pytest -q
-uv run ruff check .
-uv run ruff format --check .
+uv sync --locked --group dev
+uv run --locked pytest --doctest-modules src tests -q
+uv run --locked ruff check .
+uv run --locked ruff format --check .
 ```

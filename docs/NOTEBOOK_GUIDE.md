@@ -1,70 +1,46 @@
-# Notebook guide
+# Teaching notebook workflow
 
-Every notebook under `examples/` is a self-contained case study that answers
-one question a Backburner user would ask. The reference example is
-`examples/_src/01_fare_estimate_linear_regression.py`.
+Each [numbered notebook](../examples/) has a corresponding
+[Python source](../examples/_src/) in Jupytext percent format. Edit the
+source so the changes are reviewable. Keep model code in
+[the package](../src/backburner/) and import it into each example.
 
-## How notebooks are authored
+## Regenerating outputs
 
-1. Write the notebook as a Python file in jupytext percent format under
-   `examples/_src/NN_short_name.py` (`# %% [markdown]` and `# %%` cells).
-2. Build and execute it from a clean kernel:
-   `uv run python scripts/build_notebooks.py NN`
-   This writes `examples/NN_short_name.ipynb` with outputs.
-3. Read the executed outputs and look at every figure before writing the
-   interpretation that follows it. Then rebuild.
+From the repository root, use the two-digit prefixes for selected examples.
+Omit the prefixes to rebuild all eight in order.
 
-Plain-text sources keep diffs reviewable; the executed `.ipynb` is what a
-reader opens. Both are committed and CI checks that they agree.
+```bash
+uv run --locked python scripts/build_notebooks.py 01 02
+uv run --locked python scripts/build_dashboard.py
+uv run --locked pytest -q tests/test_notebooks.py
+uv run --locked pytest -q -m notebooks
+```
 
-## Required sections, in this order
+The builder executes each notebook from the first cell in a new kernel.
+It saves the notebook with figures and writes the corresponding JSON table
+in [examples/results](../examples/results/). Rebuild 02 after changing 01
+and 08 after changing 03. Review the refreshed tables, plot labels and
+interpretations before committing. Keep private data out of saved outputs.
 
-Use these level-2 headings (the structure test looks for them):
+The regular tests check source agreement, estimator use, section order,
+figures, execution counts and file paths. The slower execution tests clear
+the committed outputs, supply the prerequisite result files and direct
+new writes to a temporary directory via `BACKBURNER_RESULTS_DIR`.
 
-1. `## 1. The question` : the user, the decision, what a useful answer looks
-   like, and what the notebook does not answer.
-2. `## 2. Data` : source, license, what one row is, every feature and the
-   target, and anything deliberately excluded (with the reason).
-3. `## 3. Exploration` : plots and tables on **training rows only**, each
-   introduced by the question it answers and followed by what it shows and
-   what it does not establish.
-4. `## 4. Method` : intuition first, then the mathematics: notation, model,
-   objective or update rule, fitted quantities, hyperparameters, assumptions.
-   The math must match what the package code does.
-5. `## 5. Preprocessing and splits` : the split rule and why it fits the
-   data, the role of train / validation / test, and each preprocessing step.
-   Preprocessing is fitted on training rows only.
-6. `## 6. Models` : simple baselines first, then the package estimators.
-   Hyperparameters and thresholds are chosen on the validation split.
-7. `## 7. Evaluation` : final numbers on the test split, used once; metrics
-   tied to the user's decision; uncertainty (for example
-   `backburner.metrics.bootstrap_metric`); a subgroup breakdown.
-8. `## 8. Limits and failure modes` : at least one failure shown with
-   evidence (a plot or table), not only described.
-9. `## 9. What this lets the user decide` : a bounded conclusion: what the
-   result supports, what it does not, and what to try next.
+## Reading or extending a case study
 
-## Rules
+| Section | Purpose |
+| --- | --- |
+| 1. Question | Identify the user, decision and measure of success. |
+| 2. Data | Document source, license, observations, features, targets and exclusions. |
+| 3. Exploration | Use training data to motivate assumptions. For clustering, identify the exploratory sample. |
+| 4. Method | Connect the mathematical objective, update rule and fitted quantities to code. |
+| 5. Preprocessing and splits | Explain how preprocessing, groups and time boundaries protect the evaluation. |
+| 6. Models | Establish simple baselines, then choose settings using validation data or stated internal clustering criteria. |
+| 7. Evaluation | Apply frozen choices, report uncertainty and interpret the metrics. |
+| 8. Limits | Examine failures, subgroups and sensitivity. Identify any use of outcomes for retrospective diagnostics. |
+| 9. Decision | Return to the original question and state which conclusions the evidence supports. |
 
-- Start the first code cell with `# %matplotlib inline`.
-- Import every estimator, metric, loader and transform from `backburner`.
-  Do not define an estimator or a reusable transform in a notebook; move it
-  into `src/` and test it.
-- scikit-learn may appear only in a cell marked as a reference comparison. It
-  never produces a reported result.
-- Use the shared loaders and split protocols in `backburner.datasets` so all
-  notebooks on the same data agree on labels and boundaries.
-- Use `backburner.plotting`: call `use_style()` once, color model families
-  with `model_color(...)` and roles (train / valid / test, actual /
-  predicted, rises / not_rises, noise) with `role_color(...)`.
-- Every figure has a title, labeled axes with units, and a legend only when
-  there is more than one series. Bounded metrics show their full range.
-- Comment the code: say what a step does and why it is done that way.
-- Seed everything that is random.
-- Report what was measured, including when a simple baseline wins.
-- Never describe a pattern that the executed output does not show. Titles
-  and commentary are written after looking at the result.
-- For clustering: explain how parameters were chosen, show noise points, and
-  do not treat cluster IDs as ground truth.
-- Keep the whole notebook under about three minutes of execution so CI can
-  run it. Subsample deterministically and say so.
+Use seeded randomness, the [shared plotting tools](../src/backburner/plotting.py)
+and explicit reference-comparison cells for any scikit-learn checks.
