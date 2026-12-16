@@ -47,6 +47,11 @@ Use three-letter airport codes, nonnegative whole days and positive
 fares in USD. Scoring with the model needs all 16 fields listed in
 [notebook 03](../examples/03_fare_rise_logistic_regression.ipynb),
 including the minimum fare changes from one and seven days earlier.
+Use fractional changes and shares (e.g. `0.15` for 15%). Encode the
+search weekday from Monday (`0`) to Sunday (`6`) and the weekend flag as
+`0` or `1`. The source covers 16 airports and lead times up to 60 days,
+so other routes and longer horizons involve extrapolation.
+
 The server sorts the entire list by date if any required model column
 is missing or any departure is seven days away or closer. It never fits
 on the uploaded rows. CSV contents are sent to the local server in memory.

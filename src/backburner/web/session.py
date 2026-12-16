@@ -130,6 +130,30 @@ def _fit_page_backlog() -> dict[str, Any]:
     }
 
 
+def _check_flight_features(frame: pd.DataFrame) -> None:
+    """Check the domains of the extra fields required for model scoring."""
+    for name in ("share_nonstop", "share_basic_economy"):
+        if not frame[name].between(0, 1).all():
+            raise ValueError(f"{name} must be a fraction between 0 and 1.")
+    if not frame["is_weekend_flight"].isin((0, 1)).all():
+        raise ValueError("is_weekend_flight must be 0 or 1.")
+    if not frame["search_day_of_week"].isin(range(7)).all():
+        raise ValueError("search_day_of_week must be an integer from 0 to 6.")
+    counts = frame["n_itineraries"]
+    if ((counts < 1) | (counts % 1 != 0)).any():
+        raise ValueError("n_itineraries must be a positive integer.")
+    if (frame["median_fare"] < frame["min_fare"]).any():
+        raise ValueError("median_fare must be at least min_fare.")
+    if (frame["distance_miles"] <= 0).any():
+        raise ValueError("distance_miles must be positive.")
+    for name in ("mean_seats_remaining", "seats_at_min_fare", "fare_spread"):
+        if (frame[name] < 0).any():
+            raise ValueError(f"{name} must be non-negative.")
+    for name in ("fare_change_1d", "fare_change_7d"):
+        if (frame[name] <= -1).any():
+            raise ValueError(f"{name} must be greater than -1.")
+
+
 class ProductSession:
     """Fitted fare-rise model, triage/eval payloads, and ranked page backlog."""
 
@@ -237,6 +261,8 @@ class ProductSession:
             WAIT_NUMERIC_FEATURES if can_score else ["min_fare", "days_to_departure"]
         )
         for name in numeric:
+            if pd.api.types.is_bool_dtype(frame[name]) and name != "is_weekend_flight":
+                raise ValueError(f"{name} must contain numbers.")
             values = pd.to_numeric(frame[name], errors="coerce")
             if not np.isfinite(values.to_numpy(dtype=float)).all():
                 raise ValueError(f"{name} must contain only finite numbers.")
@@ -247,6 +273,8 @@ class ProductSession:
         if (frame["min_fare"] <= 0).any():
             raise ValueError("min_fare must be positive.")
 
+        if can_score:
+            _check_flight_features(frame)
         frame["route"] = flight_route_label(frame)
         note: str | None = None
         if can_score and (days > 7).all():

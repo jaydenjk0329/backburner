@@ -20,6 +20,7 @@ from backburner.datasets import (
     WAIT_CATEGORICAL_FEATURES,
     WAIT_NUMERIC_FEATURES,
     add_market_context,
+    data_dir,
     fill_distance_from_training_routes,
     load_fare_splits,
     load_flight_itineraries,
@@ -260,6 +261,31 @@ def test_market_context_never_crosses_trips() -> None:
     assert add_market_context(other_route, panel).empty
     with pytest.raises(ValueError, match="max_age_days"):
         add_market_context(other_route, panel, max_age_days=0)
+
+
+def test_data_override_takes_precedence(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    override = tmp_path / "external"
+    monkeypatch.setenv("BACKBURNER_DATA_DIR", str(override))
+    with pytest.raises(FileNotFoundError, match="BACKBURNER_DATA_DIR"):
+        data_dir()
+    (override / "processed").mkdir(parents=True)
+    fixture = override / "processed" / "example.csv"
+    fixture.write_text("fare\n150\n", encoding="utf-8")
+    assert processed_path("example.csv") == fixture
+
+
+def test_data_search_from_nested_working_directory(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = tmp_path / "project"
+    work = project / "examples" / "generated"
+    work.mkdir(parents=True)
+    (project / "data" / "processed").mkdir(parents=True)
+    monkeypatch.delenv("BACKBURNER_DATA_DIR", raising=False)
+    monkeypatch.chdir(work)
+    assert data_dir() == (project / "data").resolve()
 
 
 def test_processed_path_reports_missing_file() -> None:

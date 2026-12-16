@@ -136,13 +136,8 @@ class BackburnerHandler(BaseHTTPRequestHandler):
             self._send_error_json("Not found.", status=HTTPStatus.NOT_FOUND)
             return
 
-        content_type = self.headers.get("Content-Type", "")
-        allowed_type = (
-            "text/csv" in content_type
-            or "application/octet-stream" in content_type
-            or content_type.startswith("text/plain")
-        )
-        if not allowed_type and content_type:
+        content_type = self.headers.get_content_type()
+        if content_type not in {"text/csv", "application/octet-stream", "text/plain"}:
             self._send_error_json(
                 "Expected Content-Type text/csv.",
                 status=HTTPStatus.UNSUPPORTED_MEDIA_TYPE,
