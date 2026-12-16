@@ -931,14 +931,19 @@ auc_interval = bootstrap_metric(
     n_resamples=300,
     random_state=0,
 )
-saving_interval = bootstrap_metric(
-    mean_saving,
-    test["min_fare"].to_numpy(),
-    np.column_stack([test["future_min_fare"].to_numpy(), model_wait]),
-    groups=trip_id,
-    n_resamples=300,
-    random_state=0,
-)
+# Compare all fixed rules using the same trip-level bootstrap draws.
+saving_by_rule = {
+    name: bootstrap_metric(
+        mean_saving,
+        test["min_fare"].to_numpy(),
+        np.column_stack([test["future_min_fare"].to_numpy(), wait]),
+        groups=trip_id,
+        n_resamples=300,
+        random_state=0,
+    )
+    for name, wait in wait_test.items()
+}
+saving_interval = saving_by_rule["Logistic regression"]
 print(f"Test ROC AUC:                        {auc_interval}")
 print(f"Test mean saving vs book now (USD):  {saving_interval}")
 
@@ -1493,10 +1498,10 @@ print(
 #   fares rise more often.
 # - "Always wait" is a bad rule in this data. It cost \$21.50 per trip on
 #   the test month.
-# - The advice the evidence supports for this traveler is the simple one:
-#   **book now.** A wait rule built on the model saved \$0.70 per trip on the
+# - **The model did not establish a saving over immediate booking.**
+#   Its threshold rule saved \$0.70 per trip on the
 #   validation month and lost \$0.10 per trip on the test month (95% interval
-#   -\$0.27 to +\$0.09). It did not beat "always book now".
+#   -\$0.27 to +\$0.09). That interval includes zero.
 #
 # **What they do not support.**
 #
@@ -1534,6 +1539,7 @@ def record(
     policy_row: pd.Series,
 ) -> dict[str, object]:
     """One flat result row; None marks a field that does not apply."""
+    interval = saving_by_rule.get(policy_row.name)
     return {
         "model": model,
         "notebook": NOTEBOOK,
@@ -1546,6 +1552,8 @@ def record(
         "mean_price_paid": float(policy_row["mean_price_paid"]),
         "mean_saving_vs_book_now": float(policy_row["mean_saving_vs_book_now"]),
         "share_waiting": float(policy_row["share_waiting"]),
+        "saving_ci_low": None if interval is None else interval.low,
+        "saving_ci_high": None if interval is None else interval.high,
     }
 
 

@@ -1157,6 +1157,18 @@ def saving_difference(current_fare: np.ndarray, future_and_waits: np.ndarray) ->
     )
 
 
+# Compare all fixed rules using the same trip-level bootstrap draws.
+saving_by_rule = {
+    name: bootstrap_metric(
+        mean_saving,
+        test["min_fare"].to_numpy(),
+        np.column_stack([test["future_min_fare"].to_numpy(), wait]),
+        groups=trip_id,
+        n_resamples=300,
+        random_state=0,
+    )
+    for name, wait in wait_test.items()
+}
 fares_now = test["min_fare"].to_numpy()
 fares_later = test["future_min_fare"].to_numpy()
 BOOT = dict(groups=trip_id, n_resamples=300, random_state=0)
@@ -1171,7 +1183,7 @@ print(
     f"ROC AUC, network minus logistic regression:  {bootstrap_metric(auc_difference, y['test'], both, **BOOT)}"
 )
 print(
-    f"Neural network saving vs book now (USD):     {bootstrap_metric(mean_saving, fares_now, np.column_stack([fares_later, network_wait]), **BOOT)}"
+    f"Neural network saving vs book now (USD):     {saving_by_rule['Neural network (seed 0)']}"
 )
 print(
     f"Saving, network minus logistic regression:   {bootstrap_metric(saving_difference, fares_now, np.column_stack([fares_later, network_wait, logistic_wait]), **BOOT)}"
@@ -1543,10 +1555,11 @@ with pd.option_context("display.float_format", "{:.4f}".format):
 # Every seed's test ROC AUC (0.775–0.779) lies above logistic regression
 # (0.762), and the seed spread (std 0.002) is far smaller than the gap. Test
 # saving vs booking now spans -\$0.08 to +\$0.15 across seeds (std \$0.10),
-# straddling logistic's -\$0.10 and the zero line for "always book now." **On
-# ranking, the network clearly beats logistic beyond initialization luck; on
-# dollars the seeds disagree with each other about as much as they disagree
-# with logistic, and no seed's interval would justify betting on wait rules.**
+# crossing zero. Every seed beats logistic regression's mean saving
+# of −0.096 dollars, but the designated network's paired advantage of
+# 0.101 dollars has a 95% interval of −0.045 to +0.254. Changing the
+# initialization affects the dollar result much more than the ordering.
+# Selecting a seed on September results would bias the comparison.
 
 # %% [markdown]
 # ## 9. What this lets the user decide
@@ -1561,9 +1574,9 @@ with pd.option_context("display.float_format", "{:.4f}".format):
 # - The network partly fixes the lead-time shape logistic regression missed
 #   on training rows—especially for departures within two weeks—without
 #   beating "always book now" in dollars on September searches.
-# - **For money, the honest summary is unchanged from notebook 03:** book
-#   now. Seed 0 saves \$0.005 per trip (95% interval roughly -\$0.18 to
-#   +\$0.20); logistic regression loses \$0.10. The network is not a reliable
+# - **The observed saving is too small to support switching rules.**
+#   Seed 0 saves \$0.005 per trip (95% interval roughly -\$0.18 to
+#   +\$0.20). Logistic regression loses \$0.10. The network is not a reliable
 #   way to pay less than booking today on this test month.
 #
 # **What they do not support.**
@@ -1596,6 +1609,7 @@ def record(
     policy_row: pd.Series,
 ) -> dict[str, object]:
     """One flat result row; None marks a field that does not apply."""
+    interval = saving_by_rule.get(policy_row.name)
     return {
         "model": model,
         "notebook": NOTEBOOK,
@@ -1608,6 +1622,8 @@ def record(
         "mean_price_paid": float(policy_row["mean_price_paid"]),
         "mean_saving_vs_book_now": float(policy_row["mean_saving_vs_book_now"]),
         "share_waiting": float(policy_row["share_waiting"]),
+        "saving_ci_low": None if interval is None else interval.low,
+        "saving_ci_high": None if interval is None else interval.high,
     }
 
 

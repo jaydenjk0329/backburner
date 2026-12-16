@@ -1225,8 +1225,8 @@ seed_table.agg(["min", "max", "mean", "std"])
 # the noise penalty.
 #
 # Ten k-means refits with different seeds change ARI only from 0.631 to 0.677
-# (silhouette 0.616 to 0.644); labels from any two seeds agree with each
-# other at ARI 0.89 or higher. Inertia varies more (114 to 135) but the kept
+# (silhouette 0.616 to 0.644). Every refit agrees with the seed-0 labels
+# at ARI 0.89 or higher. Inertia varies more (114 to 135) but the kept
 # best-of-ten run is stable enough for this week. DBSCAN is deterministic
 # given `eps` and `min_samples`.
 
@@ -1614,7 +1614,8 @@ def run_recipe(sample: pd.DataFrame, n_components: int) -> dict:
     unit = scores / np.linalg.norm(scores, axis=1, keepdims=True)
     story = sample["story_id"].to_numpy()[has_terms]
     fits = {
-        k: KMeans(n_clusters=k, n_init=3, random_state=SEED).fit(unit) for k in K_GRID
+        k: KMeans(n_clusters=k, n_init=N_INIT, random_state=SEED).fit(unit)
+        for k in K_GRID
     }
     silhouettes = {k: silhouette_score(unit, fit.labels_) for k, fit in fits.items()}
     k = max(silhouettes, key=silhouettes.get)
@@ -1643,18 +1644,22 @@ def run_recipe(sample: pd.DataFrame, n_components: int) -> dict:
 dimension_table = pd.DataFrame(
     [run_recipe(sample_a, n) for n in (10, 20, 50, 100)]
 ).set_index("components")
+# At the original dimension this must reproduce the main experiment.
+assert dimension_table.loc[N_COMPONENTS, "k chosen"] == best_k
+assert np.isclose(
+    dimension_table.loc[N_COMPONENTS, "k-means ARI vs story"],
+    adjusted_rand_score(story_a, kmeans.labels_),
+)
 dimension_table
 
 # %% [markdown]
-# Re-running the full parameter rules on 10, 50 and 100 components changes
-# the story scores more than the internal silhouettes suggest (those means
-# are not comparable across dimensions). At **10** components k-means ARI vs
-# `story_id` is only **0.352** and DBSCAN **0.212**. **20** (this notebook) is
-# best for k-means (**0.615**) and strong for DBSCAN (**0.555**). **50** and
-# **100** dimensions lower k-means ARI to 0.530 and 0.485 while DBSCAN
-# bounces between 0.420 and 0.551. Twenty was chosen before clustering; the
-# table shows that choice mattered, but it does not pick a single winner for
-# both methods.
+# With ten k-means restarts throughout, the 20-component run reproduces
+# the original 25 clusters and an adjusted Rand index of 0.659. This score
+# drops to 0.314 with 10 components, 0.529 with 50 and 0.429 with 100.
+# DBSCAN reaches 0.555 with 20 and 0.551 with 100, despite assigning
+# different numbers of clusters. The original projection was chosen
+# before using the reference labels. This sensitivity check shows that
+# the conclusion depends on the representation.
 
 # %% [markdown]
 # ### 8.5 Other limits

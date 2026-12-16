@@ -868,14 +868,19 @@ auc_interval = bootstrap_metric(
     n_resamples=300,
     random_state=0,
 )
-saving_interval = bootstrap_metric(
-    mean_saving,
-    test["min_fare"].to_numpy(),
-    np.column_stack([test["future_min_fare"].to_numpy(), wait_test[headline]]),
-    groups=trip_id,
-    n_resamples=300,
-    random_state=0,
-)
+# Compare all fixed rules using the same trip-level bootstrap draws.
+saving_by_rule = {
+    name: bootstrap_metric(
+        mean_saving,
+        test["min_fare"].to_numpy(),
+        np.column_stack([test["future_min_fare"].to_numpy(), wait]),
+        groups=trip_id,
+        n_resamples=300,
+        random_state=0,
+    )
+    for name, wait in wait_test.items()
+}
+saving_interval = saving_by_rule[headline]
 print(f"Test ROC AUC ({headline}): {auc_interval}")
 print(f"Test mean saving ({headline}): {saving_interval}")
 
@@ -1082,13 +1087,16 @@ period_table
 #
 # **What the results support.**
 #
-# - Tree models **do rank** September trips better than logistic regression
-#   (test ROC AUC up to 0.789 for gradient boosting versus 0.762).
+# - Ensembles rank September trips better than logistic regression in
+#   this sample. Gradient boosting reaches 0.789 ROC AUC, logistic
+#   regression 0.762, and the individual decision tree 0.761.
 # - Ensembles capture lead-time steps and interaction effects the linear model
 #   must smooth over; `days_to_departure` dominates forest importances.
-# - **Book now** remains the safest dollar rule: every learned threshold policy
-#   loses money on the test month, from -\$0.10 (logistic) to -\$0.84 (single
-#   tree). "Always wait" costs an extra \$21.50 per trip.
+# - **Immediate booking** costs less on average than any fitted rule in
+#   this comparison. The extra cost ranges from \$0.10 per search for
+#   logistic regression to \$0.84 for a single tree. Always waiting costs
+#   an extra \$21.50. The forest's interval includes zero, so its observed
+#   loss alone cannot establish that it would cost more in another sample.
 #
 # **What they do not support.**
 #
@@ -1111,6 +1119,7 @@ def record(
     threshold: float | None,
     policy_row: pd.Series,
 ) -> dict[str, object]:
+    interval = saving_by_rule.get(policy_row.name)
     return {
         "model": model,
         "notebook": NOTEBOOK,
@@ -1123,6 +1132,8 @@ def record(
         "mean_price_paid": float(policy_row["mean_price_paid"]),
         "mean_saving_vs_book_now": float(policy_row["mean_saving_vs_book_now"]),
         "share_waiting": float(policy_row["share_waiting"]),
+        "saving_ci_low": None if interval is None else interval.low,
+        "saving_ci_high": None if interval is None else interval.high,
     }
 
 

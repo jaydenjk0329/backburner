@@ -10,7 +10,9 @@
     "threshold": null,
     "mean_price_paid": 122.41101894594829,
     "mean_saving_vs_book_now": 0.0,
-    "share_waiting": 0.0
+    "share_waiting": 0.0,
+    "saving_ci_low": null,
+    "saving_ci_high": null
   },
   {
     "model": "Always wait",
@@ -23,7 +25,9 @@
     "threshold": null,
     "mean_price_paid": 143.90855904897055,
     "mean_saving_vs_book_now": -21.497540103022256,
-    "share_waiting": 1.0
+    "share_waiting": 1.0,
+    "saving_ci_low": null,
+    "saving_ci_high": null
   },
   {
     "model": "Baseline: training base rate",
@@ -36,7 +40,9 @@
     "threshold": 0.0,
     "mean_price_paid": 122.41101894594829,
     "mean_saving_vs_book_now": 0.0,
-    "share_waiting": 0.0
+    "share_waiting": 0.0,
+    "saving_ci_low": 0.0,
+    "saving_ci_high": 0.0
   },
   {
     "model": "Logistic regression",
@@ -49,7 +55,9 @@
     "threshold": 0.38,
     "mean_price_paid": 122.50709425646464,
     "mean_saving_vs_book_now": -0.09607531051635743,
-    "share_waiting": 0.2454
+    "share_waiting": 0.2454,
+    "saving_ci_low": -0.2670064735407241,
+    "saving_ci_high": 0.08926917877022719
   },
   {
     "model": "Neural network",
@@ -62,6 +70,8 @@
     "threshold": 0.31,
     "mean_price_paid": 122.40650824686686,
     "mean_saving_vs_book_now": 0.004510699081420899,
-    "share_waiting": 0.2521333333333333
+    "share_waiting": 0.2521333333333333,
+    "saving_ci_low": -0.18261825527397121,
+    "saving_ci_high": 0.19531669004705593
   }
 ]
