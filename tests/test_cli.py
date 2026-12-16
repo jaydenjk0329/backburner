@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import subprocess
 import sys
 
@@ -50,3 +51,32 @@ def test_serve_help_exits_zero() -> None:
     with pytest.raises(SystemExit) as exc:
         main(["serve", "--help"])
     assert exc.value.code == 0
+
+
+def test_eval_json_exit_code_reflects_ranking(capsys) -> None:
+    code = main(
+        [
+            "eval",
+            "--json",
+            "--no-notebook-reference",
+            "--max-train",
+            "400",
+            "--max-test",
+            "150",
+        ]
+    )
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["notebook_reference"] is None
+    assert payload["n_test"] == 150
+    assert code == (0 if payload["ship_decision"]["ranking_useful"] else 1)
+
+
+@pytest.mark.parametrize(
+    ("command", "flag"), [("triage", "--top-n"), ("eval", "--max-test")]
+)
+def test_invalid_cli_size_returns_failure_without_traceback(
+    command, flag, capsys
+) -> None:
+    assert main([command, flag, "0"]) == 2
+    error = capsys.readouterr().err
+    assert "failed" in error and "Traceback" not in error
