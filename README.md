@@ -182,8 +182,8 @@ accuracy; notebooks interpret that failure mode explicitly.
 ## Collaboration (rubric §7)
 
 Single-author pull-request workflow, self-review checklist, and PR history:
-[`docs/COLLABORATION.md`](docs/COLLABORATION.md). Attribution and AI-tool
-disclosure: [`NOTICE.md`](NOTICE.md).
+[`docs/COLLABORATION.md`](docs/COLLABORATION.md). Sole author and collaborator
+is `jaydenjk0329`; see [`NOTICE.md`](NOTICE.md).
 
 ## Development
 

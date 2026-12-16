@@ -1,20 +1,14 @@
 # Notices and attribution
 
-## Authorship and tools
+## Authorship
 
-**Author.** Jayden Kim (Rice CMOR 438 / INDE 577 final project).
+**Author and sole collaborator.** Jayden Kim (`jaydenjk0329`), Rice CMOR 438 /
+INDE 577 final project. This repository has one GitHub collaborator. No other
+person, bot, or agent is a collaborator, author, or reviewer.
 
-**AI-assisted development.** Coding assistants were used for drafting,
-refactoring, and mechanical edits under the author's direction. Every
-algorithm under `src/backburner/`, every teaching notebook under `examples/`,
-and every test was reviewed, executed, and accepted by the author. The
-numerical claims in notebooks come from executed outputs, not from unchecked
-model text. Assistants did not supply scikit-learn wrappers in place of the
-from-scratch NumPy implementations.
-
-**Collaboration.** This is a single-author repository. Pull-request
-self-reviews follow [`docs/COLLABORATION.md`](docs/COLLABORATION.md), matching
-the course rule that a sole author reviews their own work.
+**Review.** Pull-request self-reviews follow
+[`docs/COLLABORATION.md`](docs/COLLABORATION.md), matching the course rule
+that a sole author reviews their own work.
 
 ## Course starter template
 

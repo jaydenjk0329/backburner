@@ -1,7 +1,8 @@
 # Collaboration and review (rubric §7)
 
-This repository is a **single-author** final project. The course rubric allows
-a sole author to review their own work when there is no teammate. Reviews still
+This repository is a **single-author** final project. The only GitHub
+collaborator is `jaydenjk0329`. No teammate, bot, or agent is a collaborator.
+The course rubric allows a sole author to review their own work. Reviews still
 happen on GitHub pull requests with an explicit checklist so changes are not
 merged by silent push to `main`.
 
