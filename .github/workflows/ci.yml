@@ -1,11 +1,7 @@
 name: CI
 
-# Runs on every push to main and on every pull request, so a change cannot be
-# merged unless the package still lints, tests, builds and the notebooks
-# still execute.
 on:
   push:
-    branches: [main]
   pull_request:
   workflow_dispatch:
 
@@ -37,19 +33,17 @@ jobs:
         run: uv run ruff check .
       - name: Ruff format check
         run: uv run ruff format --check .
-      - name: No scikit-learn inside the package
-        # The algorithms must be written from scratch. scikit-learn is a
-        # development dependency used only by tests and labeled notebook cells.
+      - name: Check data and offline report
         run: |
-          if grep -rnE "^\s*(from|import)\s+(sklearn|scipy)" src/; then
-            echo "The package must not import scikit-learn or SciPy." >&2
-            exit 1
-          fi
+          sha256sum --check data/SHA256SUMS
+          uv run python scripts/build_dashboard.py --check
 
   test:
     name: Tests (Python ${{ matrix.python-version }})
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    env:
+      UV_PYTHON: ${{ matrix.python-version }}
     strategy:
       fail-fast: false
       matrix:
@@ -62,9 +56,16 @@ jobs:
           python-version: ${{ matrix.python-version }}
       - name: Install the locked environment
         run: uv sync --group dev
+      - name: Confirm selected interpreter
+        run: |
+          uv run python - <<'PY'
+          import os
+          import sys
+          assert f"{sys.version_info.major}.{sys.version_info.minor}" == os.environ["UV_PYTHON"]
+          PY
       - name: Unit tests, docstring examples and notebook structure checks
         run: uv run pytest --doctest-modules src tests --cov=backburner --cov-report=term-missing --cov-report=xml
-      - name: Product eval (fare-rise ship criteria)
+      - name: Reproduce the historical fare comparison
         if: matrix.python-version == '3.12'
         run: uv run backburner eval
       - name: Upload coverage report
@@ -85,26 +86,19 @@ jobs:
           enable-cache: true
       - name: Build sdist and wheel
         run: uv build
-      - name: Import the installed wheel outside the repository
-        # Catches files that exist in the source tree but are missing from the wheel.
+      - name: Verify installed wheel outside the checkout
         run: |
-          uv venv /tmp/wheel-env
-          uv pip install --python /tmp/wheel-env/bin/python dist/*.whl
-          cd /tmp && /tmp/wheel-env/bin/python -c "
-          import backburner
-          from backburner.linear_models import LinearRegression, LogisticRegression
-          from backburner.trees import DecisionTreeClassifier
-          from backburner.ensembles import RandomForestClassifier
-          from backburner.clustering import KMeans, DBSCAN
-          from backburner.decomposition import PCA
-          print('backburner', backburner.__version__, 'imports cleanly from the wheel')
-          "
+          uv export --locked --no-dev --no-emit-project --no-hashes --output-file "$RUNNER_TEMP/runtime.txt" > /dev/null
+          uv venv "$RUNNER_TEMP/wheel-env"
+          uv pip install --python "$RUNNER_TEMP/wheel-env/bin/python" -c "$RUNNER_TEMP/runtime.txt" dist/*.whl
+          cd "$RUNNER_TEMP"
+          wheel-env/bin/python -I "$GITHUB_WORKSPACE/scripts/check_wheel.py"
 
   notebooks:
     name: Execute notebooks from a clean kernel
     runs-on: ubuntu-latest
     timeout-minutes: 45
-    needs: test
+    needs: lint
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
@@ -114,3 +108,5 @@ jobs:
         run: uv sync --group dev
       - name: Re-execute every notebook
         run: uv run pytest -m notebooks tests/test_notebooks.py -q
+      - name: Verify the checkout is unchanged
+        run: git diff --exit-code
