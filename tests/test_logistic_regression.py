@@ -359,3 +359,28 @@ def test_predict_rejects_wrong_feature_count(binary_data) -> None:
     model = LogisticRegression(max_iter=10).fit(X, y)
     with pytest.raises(ValueError, match="4 features"):
         model.predict(X[:, :3])
+
+
+def test_large_common_logit_does_not_erase_multiclass_loss() -> None:
+    Z = np.full((2, 3), 1e18)
+    np.testing.assert_allclose(log_softmax(Z), -np.log(3))
+    loss, _, _ = _loss_and_gradient(
+        np.zeros((2, 1)),
+        np.array([0, 1]),
+        np.array([0.5, 0.5]),
+        np.zeros((3, 1)),
+        Z[0],
+        0.0,
+    )
+    assert loss == pytest.approx(np.log(3))
+
+
+@pytest.mark.parametrize("bad", [[1.0, np.nan], [1, 0.3], ["yes", None], [1, "yes"]])
+def test_object_columns_cannot_hide_invalid_labels(bad) -> None:
+    with pytest.raises(ValueError, match="y must contain"):
+        LogisticRegression().fit([[1], [2]], np.array(bad, dtype=object))
+
+
+def test_complex_features_cannot_silently_lose_the_imaginary_part() -> None:
+    with pytest.raises(ValueError, match="Complex"):
+        LogisticRegression().fit(np.array([[1j], [2j]]), [0, 1])

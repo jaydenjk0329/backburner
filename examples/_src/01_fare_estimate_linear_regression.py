@@ -324,7 +324,7 @@ by_airline.sort_values("median_fare", ascending=False).round(0).T
 # routes at different times. Alaska's high median, for example, partly
 # reflects the long routes it flies among these 16 airports.
 #
-# ### 3.4 How does a ticket compare with yesterday's prices for the same trip?
+# ### 3.4 How does a ticket compare with earlier prices for the same trip?
 
 # %%
 # Each ticket against the median fare of its trip on the earlier search day.
@@ -439,8 +439,9 @@ print(
 #
 # **With a log target.** Fitting $\log(\text{fare})$ makes effects
 # multiplicative: a weight of 0.10 means "about 10.5% more expensive"
-# ($e^{0.10} - 1$). Predictions are mapped back with $\exp$, which estimates
-# the *median* fare of similar tickets, not the mean.
+# ($e^{0.10} - 1$). Exponentiating a conditional mean of log fare gives a
+# geometric mean in dollars. It also gives a conditional median when the
+# log errors are symmetric about zero. Skew can break that interpretation.
 
 # %% [markdown]
 # ## 5. Preprocessing and splits
@@ -451,7 +452,9 @@ print(
 #
 # 1. Every search-day row of one itinerary stays on one side, so the model is
 #    never scored on a ticket it already saw at a different lead time.
-# 2. The test period comes after the training period, as it would in use.
+# 2. We evaluate later departures. Search dates can overlap because a traveler
+#    can shop for a September flight in July. This measures performance on
+#    unseen departures. Section 8.4 also checks searches made after August.
 #
 # **Roles.** Training rows fit the model and the preprocessing statistics.
 # Validation rows choose between modeling options (feature set, target
@@ -551,7 +554,7 @@ y_test = test["totalFare"].to_numpy()
 # - **Overall median:** predict the same fare for every ticket.
 # - **Route median:** predict the median training fare of the ticket's route,
 #   roughly "what does this trip usually cost".
-# - **Yesterday's trip median:** predict `market_median_fare`, the median
+# - **Previous trip median:** predict `market_median_fare`, the median
 #   fare for the same trip on the earlier search day. This needs no model at
 #   all and already knows the current price level, so it is the bar the
 #   market-aware model has to clear.
@@ -588,7 +591,7 @@ def baseline_scores(
     return {
         "Baseline: overall median": score(y_true, np.full_like(y_true, overall_median)),
         "Baseline: route median": score(y_true, predict_route_median(frame)),
-        "Baseline: yesterday's trip median": score(
+        "Baseline: the previous trip median": score(
             y_true, frame["market_median_fare"].to_numpy()
         ),
     }
@@ -624,11 +627,12 @@ valid_scores = pd.DataFrame(valid_rows).T
 valid_scores
 
 # %% [markdown]
-# Reading the validation table from the top:
+# The validation errors show which features carry useful information.
 #
-# - The overall median has an $R^2$ just below zero, as a constant must on
-#   later data. Knowing the route cuts the error by about a sixth.
-# - **Yesterday's trip median is a strong baseline.** With no model at all it
+# - The overall training median has an $R^2$ just below zero. A constant
+#   forecast can at best tie the validation mean under squared error.
+#   Using the route median cuts MAE by about a sixth.
+# - **Previous trip median is a strong baseline.** With no model at all it
 #   is off by about 83 dollars, better than the ticket-only regression (about
 #   99 dollars). The ticket features describe what kind of ticket this is,
 #   but they do not say what flights cost this month.
@@ -868,7 +872,7 @@ test_table
 # 95% intervals for the test MAE, resampling itineraries (cluster bootstrap).
 itinerary_id = (test["legId"] + test["flightDate"].astype(str)).to_numpy()
 compared = {
-    "Yesterday's trip median": test["market_median_fare"].to_numpy(),
+    "Previous trip median": test["market_median_fare"].to_numpy(),
     **{f"Linear regression, {name}": pred for name, pred in test_pred.items()},
 }
 for name, pred in compared.items():
@@ -936,13 +940,13 @@ plt.show()
 # **What the test flights show.**
 #
 # - The final model is off by about 71 dollars on a typical test ticket
-#   (95% interval roughly 68 to 74), against about 82 for yesterday's trip
+#   (95% interval roughly 68 to 74), against about 82 for the previous trip
 #   median (79 to 86) and about 105 for the ticket-only regression. The
 #   intervals of the final model and the market baseline do not overlap.
 # - $R^2$ is about 0.57: the model explains a little over half of the
 #   variance in test fares.
 # - Only about half of the estimates (51%) land within 20% of the listed
-#   fare, and yesterday's trip median does just as well on that measure. The
+#   fare, and the previous trip median does just as well on that measure. The
 #   regression's advantage comes from shrinking the large misses, not from
 #   making more estimates precise.
 # - As an empirical error band: half of the test tickets are within 48
@@ -1142,21 +1146,16 @@ ax.legend(loc="lower left")
 plt.show()
 
 # %% [markdown]
-# Median listed fares fell from about 350 to 370 dollars for June and July
-# flights to about 260 for September and October. The ticket-only model has
-# no way to know that. It learned summer prices, and on later flights it
-# overestimates by 34 to 60 dollars on average. Nothing about the model
-# changed; the price level did.
+# Median fares for June and July departures were around 350–373 dollars.
+# By September and October they were close to 260 dollars. The model with
+# only ticket features overestimates fares by 34 to 60 dollars per month
+# on average from August through November.
 #
-# The market-aware model sees a recent price for the same trip, so its bias
-# stays between about -3 and -19 dollars after the training period, the same
-# range as during it. This is the main lesson of the notebook: for a price
-# that moves with the season, a feature that carries the current level
-# matters more than any refinement of the model.
-#
-# The limit that remains: the market feature only exists when the trip was
-# listed on an earlier day in the past week, and this model has only been
-# tested on the five months after its training period, within one year.
+# The model that uses recent prices for the same trip underestimates by
+# 3 to 19 dollars over those months. It adjusts to the lower price level,
+# although it still misses some changes. This comparison only covers trips
+# with a listing in the preceding week. It spans one validation month
+# (August) and three test months (September through November) in 2022.
 #
 # ### 8.2 The model underestimates close-in tickets
 
@@ -1227,8 +1226,8 @@ plt.show()
 spread.assign(mean_estimate=centers).round(0).T
 
 # %% [markdown]
-# Least squares assumes the errors have the same spread everywhere. They do
-# not: the standard deviation of the dollar residual grows from about 47
+# A constant error spread would make a single dollar band useful at every
+# price. Instead the standard deviation of the dollar residual grows from about 47
 # dollars in the cheapest band of estimates to about 217 in the most
 # expensive. One consequence for the
 # user is that a single error band in dollars would be too wide for cheap
@@ -1236,40 +1235,63 @@ spread.assign(mean_estimate=centers).round(0).T
 # percentage of the estimate fits better, which is another reason the model
 # is trained on log fares.
 #
-# ### 8.4 What would a random split have reported?
+# ### 8.4 Do the results hold for strictly later searches?
+#
+# Some September departures were already on sale in July. For a traveler
+# asking about a new search, a stronger check uses only tickets seen after
+# both the training and validation periods. Keep the fitted models and the
+# September 1 cutoff fixed. This is a sensitivity check on a subset of the
+# original test rows, so it supplies no independent second test.
 
 # %%
-# Refit the final configuration on a random row split of ALL rows (train +
-# valid + test pooled), the way a careless analysis would. Preprocessing is
-# still fit on the random-training part only, so only the split changes.
-pooled = pd.concat([train, valid, test], ignore_index=True)
+later = test["searchDate"].ge("2022-09-01").to_numpy()
+assert test.loc[later, "searchDate"].min() > valid["searchDate"].max()
+print(f"Searches after August: {later.sum():,} of {len(test):,} test observations")
+pd.DataFrame(
+    {name: score(y_test[later], pred[later]) for name, pred in compared.items()}
+).T
+
+# %% [markdown]
+# For the 8,370 searches made after August, including market data still
+# cuts MAE from 102.02 to 72.38 dollars, below the prior median's 82.16.
+# Restricting by search day changes the lead-time mix too. Fares for
+# September flights in this subset are closer to departure, so any change in
+# error combines calendar effects and a different set of tickets.
+#
+# ### 8.5 What would a random split have reported?
+#
+# To isolate the effect of holding out rows instead of departure months,
+# compare two splits of the same 55,000 development rows. Use the same
+# number of training rows in both. The published test set stays separate.
+
+# %%
+pooled = pd.concat([train, valid], ignore_index=True)
 shuffled = pooled.sample(frac=1.0, random_state=0).reset_index(drop=True)
-cut = int(0.75 * len(shuffled))
-rand_train, rand_test = shuffled.iloc[:cut], shuffled.iloc[cut:]
+rand_train, rand_valid = shuffled.iloc[: len(train)], shuffled.iloc[len(train) :]
 
 random_rows = {}
 for name, continuous in feature_sets.items():
     rand_prep = make_preprocessor(continuous)
     spec = chosen[name]
-    rand_target = (
-        np.log(rand_train["totalFare"].to_numpy())
-        if spec["log"]
-        else rand_train["totalFare"].to_numpy()
-    )
+    rand_target = rand_train["totalFare"].to_numpy()
+    if spec["log"]:
+        rand_target = np.log(rand_target)
     rand_model = LinearRegression(alpha=spec["alpha"]).fit(
         rand_prep.fit_transform(rand_train), rand_target
     )
-    rand_pred = rand_model.predict(rand_prep.transform(rand_test))
+    rand_pred = rand_model.predict(rand_prep.transform(rand_valid))
     rand_pred = np.exp(rand_pred) if spec["log"] else rand_pred
-    random_rows[(name, "random row split")] = score(
-        rand_test["totalFare"].to_numpy(), rand_pred
+    random_rows[(name, "random validation")] = score(
+        rand_valid["totalFare"].to_numpy(), rand_pred
     )
-    random_rows[(name, "flight-date split (reported)")] = score(y_test, test_pred[name])
+    random_rows[(name, "August validation")] = score(
+        y_valid, predict_dollars(name, "valid")
+    )
 
 shared = set(zip(rand_train["legId"], rand_train["flightDate"], strict=True)) & set(
-    zip(rand_test["legId"], rand_test["flightDate"], strict=True)
+    zip(rand_valid["legId"], rand_valid["flightDate"], strict=True)
 )
-print(f"Itineraries present on BOTH sides of the random split: {len(shared):,}")
+print(f"Itineraries present on both sides of the random split: {len(shared):,}")
 pd.DataFrame(random_rows).T
 
 # %%
@@ -1293,9 +1315,9 @@ records = [
         ),
         ("Baseline: route median", "route", test_table.loc["Baseline: route median"]),
         (
-            "Baseline: yesterday's trip median",
+            "Baseline: the previous trip median",
             "market",
-            test_table.loc["Baseline: yesterday's trip median"],
+            test_table.loc["Baseline: the previous trip median"],
         ),
         (
             "Linear regression",
@@ -1312,57 +1334,31 @@ records = [
 print("Saved:", save_records("01_fare_models", records).name)
 
 # %% [markdown]
-# A random split puts thousands of itineraries on both sides, but for this
-# model the effect is not the simple "random splits look better" story.
+# Shuffling put 5,719 itineraries on both sides. Ticket-only MAE fell from
+# 98.51 to 95.44 dollars, while MAE with market prices rose from 73.56 to
+# 78.48. Mixing months can move the estimate either way. Holding out
+# August departures better reflects the question about new departures.
+# Notebook 02 tests whether flexible models
+# are more sensitive to this choice.
 #
-# - **Ticket-only model:** the random split reports an error about 10
-#   dollars lower and an $R^2$ of 0.48 instead of 0.31. A random split mixes
-#   all months into training, which hides exactly the seasonal drift of
-#   section 8.1. The reported number is the one a user would experience.
-# - **Market-aware model:** the random split reports a *higher* dollar error
-#   (about 77 against 71). The reported test period is autumn, when fares and
-#   therefore dollar errors are lower; $R^2$, which is relative to the
-#   spread of fares, is still higher under the random split (0.61 against
-#   0.57).
+# ## 9. Can a traveler decide whether a fare looks unusual?
 #
-# A linear model with fewer than 50 weights cannot memorize individual
-# itineraries, so the repeated rows do little damage here. The split still
-# matters because of time, and it will matter more in notebook 02, where the
-# models are flexible enough to memorize.
+# A traveler can use the estimate to spot a large price difference. Nine
+# in ten test fares fell within 148 dollars of the prediction. A larger
+# gap is worth investigating, although the cheapest and most expensive
+# tickets have very different error ranges.
 #
-# ## 9. What this lets the user decide
+# The model with recent market prices misses by 71 dollars on average,
+# about 27.5% of the median test fare. That improves on the previous trip
+# median by 11 dollars. Yet both approaches put only about half of tickets
+# within 20% of the listed fare. A 10% gap alone offers little evidence
+# of overpricing.
 #
-# **The question was:** is the price on this ticket normal for a ticket like
-# it?
+# The model tends to underestimate tickets in the last week by about
+# 31 dollars. On low-cost carriers the error is large relative to the
+# fare. The sample covers one-way listings among 16 US airports on one
+# website in 2022. Other routes and seasons need their own checks.
 #
-# **What the result supports.**
-#
-# - A linear model that knows the ticket's attributes and the trip's recent
-#   price level estimates the listed fare with a typical error of about 71
-#   dollars on later flights, 27.5% of the median test fare of 258 dollars.
-#   That is about 11 dollars better than the no-model rule "assume it costs
-#   what the trip's median was yesterday".
-# - That is enough to flag a clear outlier. Nine in ten test tickets were
-#   within 148 dollars of the estimate, so a listed fare further from it than
-#   that is unusual and worth a second look.
-# - The model also gives a readable account of what moves a fare: the trip's
-#   price level first, then fare class, stops and airline.
-#
-# **What it does not support.**
-#
-# - It cannot call a fare 10% or 20% too high. Only about half of the
-#   estimates are within 20% of the listed fare, and the simple baseline does
-#   as well on that measure.
-# - It is least reliable in the cases a hurried traveler cares most about:
-#   tickets in the last week before departure, which it underestimates by
-#   about 31 dollars on average, and low-cost carriers, where the error is a
-#   larger share of the fare.
-# - It says what a ticket costs now. It does not say whether to wait.
-# - The data are one-way tickets between 16 large US airports on one website
-#   in mid-2022. Nothing here has been tested on other routes, sellers or
-#   years.
-#
-# **What to try next.** Notebook 02 asks whether models that can bend (k-nearest
-# neighbors, regression trees, random forests) capture the close-in markup
-# that the straight line misses. Notebook 03 takes up the decision the user
-# actually faces: will the cheapest fare for this trip be higher in a week?
+# Notebook 02 tests whether neighbors and tree ensembles can capture the
+# price jump close to departure. Notebook 03 asks whether the lowest fare
+# for the same trip will be higher in a week.

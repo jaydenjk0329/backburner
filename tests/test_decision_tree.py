@@ -695,3 +695,17 @@ def test_params_roundtrip_and_clone() -> None:
     twin = tree.clone()
     assert twin is not tree and twin.get_params() == tree.get_params()
     assert "DecisionTreeClassifier(criterion='entropy'" in repr(tree)
+
+
+@pytest.mark.parametrize("impurity", [gini_impurity, entropy_impurity])
+@pytest.mark.parametrize("counts", [[], [0, 0], [-1, 2], [np.nan, 1], [[1, 2]]])
+def test_class_impurities_reject_invalid_counts(impurity, counts) -> None:
+    with pytest.raises(ValueError, match="class_weights"):
+        impurity(counts)
+
+
+def test_variance_impurity_checks_weights_and_is_translation_invariant() -> None:
+    assert variance_impurity([1e12, 1e12 + 4], [3, 1]) == pytest.approx(3.0)
+    for weights in ([-1, 2], [0, 0], [1], [1, np.inf]):
+        with pytest.raises(ValueError, match="sample_weight"):
+            variance_impurity([0, 4], weights)

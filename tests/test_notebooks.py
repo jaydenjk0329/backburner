@@ -9,8 +9,11 @@ slow, so that test carries the ``notebooks`` marker and runs with
 
 from __future__ import annotations
 
-import os
+import ast
+import json
+import math
 import re
+import shutil
 from pathlib import Path
 
 import jupytext
@@ -50,8 +53,53 @@ def _cells(notebook: nbformat.NotebookNode, kind: str) -> list[str]:
     return [cell.source for cell in notebook.cells if cell.cell_type == kind]
 
 
-def test_there_are_notebooks() -> None:
-    assert SOURCES, "No notebook sources found under examples/_src."
+REQUIRED_MODELS = {
+    "01": {"LinearRegression"},
+    "02": {
+        "KNeighborsRegressor",
+        "DecisionTreeRegressor",
+        "RandomForestRegressor",
+        "GradientBoostingRegressor",
+    },
+    "03": {"LogisticRegression"},
+    "04": {
+        "DecisionTreeClassifier",
+        "RandomForestClassifier",
+        "AdaBoostClassifier",
+        "GradientBoostingClassifier",
+    },
+    "05": {"MLPClassifier", "MLPRegressor"},
+    "06": {"PCA", "KNeighborsClassifier"},
+    "07": {"KMeans", "DBSCAN"},
+    "08": {"LogisticRegression"},
+}
+
+
+def test_complete_notebook_index() -> None:
+    assert [source.stem[:2] for source in SOURCES] == list(REQUIRED_MODELS)
+    assert sorted(p.stem for p in EXAMPLES.glob("*.ipynb")) == IDS
+    readme = (REPO / "README.md").read_text(encoding="utf-8")
+    for name in IDS:
+        assert f"(examples/{name}.ipynb)" in readme
+
+
+@pytest.mark.parametrize("source", SOURCES, ids=IDS)
+def test_required_estimators_are_imported_and_used(source: Path) -> None:
+    tree = ast.parse(source.read_text(encoding="utf-8"))
+    imported = {
+        item.name: item.asname or item.name
+        for statement in ast.walk(tree)
+        if isinstance(statement, ast.ImportFrom)
+        and (statement.module or "").startswith("backburner.")
+        for item in statement.names
+    }
+    called = {
+        node.func.id
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
+    }
+    for estimator in REQUIRED_MODELS[source.stem[:2]]:
+        assert estimator in imported and imported[estimator] in called, estimator
 
 
 @pytest.mark.parametrize("source", SOURCES, ids=IDS)
@@ -69,7 +117,12 @@ def test_notebook_is_valid_and_matches_its_source(source: Path) -> None:
 
 @pytest.mark.parametrize("source", SOURCES, ids=IDS)
 def test_notebook_has_the_required_sections_in_order(source: Path) -> None:
-    markdown = "\n".join(_cells(_executed(source), "markdown"))
+    notebook = _executed(source)
+    last = notebook.cells[-1]
+    assert last.cell_type == "markdown" and "## 9." in last.source, (
+        "End with the answer to the applied question, after all result tables."
+    )
+    markdown = "\n".join(_cells(notebook, "markdown"))
     headings = re.findall(r"^## (\d+)\. (.+)$", markdown, flags=re.MULTILINE)
     numbers = [int(number) for number, _ in headings]
     assert numbers == sorted(numbers), f"Sections out of order: {numbers}"
@@ -131,14 +184,25 @@ def test_notebook_has_no_machine_specific_paths_or_secrets(source: Path) -> None
 
 @pytest.mark.notebooks
 @pytest.mark.parametrize("source", SOURCES, ids=IDS)
-def test_notebook_executes_from_a_clean_kernel(source: Path) -> None:
-    notebook = jupytext.read(source)
-    notebook.metadata["kernelspec"] = {
-        "display_name": "Python 3",
-        "language": "python",
-        "name": "python3",
-    }
-    os.environ.pop("MPLBACKEND", None)  # a forced Agg backend hides figures
+def test_notebook_executes_from_a_clean_kernel(
+    source: Path, tmp_path: Path, monkeypatch
+) -> None:
+    # Run the actual submission. Isolate outputs and supply only the upstream
+    # tables needed for the two cross-notebook comparisons.
+    number = source.stem[:2]
+    results = EXAMPLES / "results"
+    for dependency in {"02": ["01_fare_models"], "08": ["03_wait_models"]}.get(
+        number, []
+    ):
+        shutil.copy(results / f"{dependency}.json", tmp_path)
+    (target,) = results.glob(f"{number}_*.json")
+    monkeypatch.setenv("BACKBURNER_RESULTS_DIR", str(tmp_path))
+    monkeypatch.delenv("MPLBACKEND", raising=False)
+    notebook = _executed(source)
+    for cell in notebook.cells:
+        if cell.cell_type == "code":
+            cell.outputs = []
+            cell.execution_count = None
     client = NotebookClient(
         notebook,
         timeout=1800,
@@ -153,3 +217,25 @@ def test_notebook_executes_from_a_clean_kernel(source: Path) -> None:
         for output in cell.get("outputs", [])
     )
     assert images >= 3
+    fresh = json.loads((tmp_path / target.name).read_text(encoding="utf-8"))
+    stored = json.loads(target.read_text(encoding="utf-8"))
+    for actual, expected in zip(fresh, stored, strict=True):
+        assert actual.keys() == expected.keys()
+        for field, value in expected.items():
+            if isinstance(value, float):
+                assert math.isfinite(actual[field]), (source, field)
+                # Reproduce the fixed numerical benchmarks. Tree ties, PCA
+                # bases and stochastic optimizers can vary by BLAS backend.
+                model = expected.get("model", "")
+                stable = model.startswith(("Baseline:", "Always ")) or model in {
+                    "Linear regression",
+                    "Logistic regression",
+                }
+                if stable or expected.get("task", "").startswith("flight ranking"):
+                    assert actual[field] == pytest.approx(value, abs=1e-6), (
+                        source,
+                        model,
+                        field,
+                    )
+            elif field not in {"params", "n_clusters"}:
+                assert actual[field] == value, (source, field)

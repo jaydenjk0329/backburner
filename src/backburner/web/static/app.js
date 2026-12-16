@@ -47,124 +47,122 @@
     }
   }
 
-  function renderGates(dashboard) {
-    const gates = dashboard.gates || {};
-    const triage = dashboard.triage || {};
-    const attention = triage.attention_top20 || {};
-    const rankingKeep = gates.ranking === "KEEP" || gates.ranking_useful;
-    const policyKill = gates.policy === "KILL" || !gates.policy_claims_savings;
+  function node(tag, className, text = "") {
+    const el = document.createElement(tag);
+    el.className = className;
+    el.textContent = text;
+    return el;
+  }
 
-    els.shipBody.textContent = rankingKeep
-      ? `Rise-probability ranking captures ${(attention.rise_probability * 100).toFixed(1)}% of waiting cost in the top 20% vs ${(attention.soonest_departure * 100).toFixed(1)}% for soonest departure. Use the list to decide where to look first.`
-      : (gates.ranking_reasons || ["Ranking did not clear the ship gate."]).join(" ");
+  function setFinding(body, positive, title, description) {
+    const card = body.closest(".gate");
+    card.classList.toggle("ship", positive);
+    card.classList.toggle("kill", !positive);
+    card.querySelector(".gate-kicker").textContent = title;
+    body.textContent = description;
+  }
 
-    const saving = triage.mean_saving_vs_book_now;
-    els.killBody.textContent = policyKill
-      ? `Do not sell book/wait as dollar-saving advice on this window (mean ${saving >= 0 ? "+" : ""}$${Number(saving).toFixed(2)} / trip vs always book now). Show p(rise) as context only.`
-      : `Policy clearing the savings gate at $${Number(saving).toFixed(2)} / trip.`;
-
-    const bars = [
+  function renderGates({ gates, triage, eval: report }) {
+    const attention = triage.attention_top20;
+    const gap = report.ranking_difference;
+    const saving = report.saving_interval;
+    const ranking = gates.ranking === "KEEP";
+    const booking = gates.policy === "KEEP";
+    const pp = value => (100 * value).toFixed(2);
+    const usd = value => (value < 0 ? "−$" : "$") + Math.abs(value).toFixed(2);
+    setFinding(
+      els.shipBody, ranking, ranking ? "Exploratory ranking" : "Prefer departure date",
+      `Ranking by estimated rise probability changes the share captured by ${pp(gap.estimate)} percentage points versus earliest departure (95% interval ${pp(gap.low)} to ${pp(gap.high)}). ` +
+      (gap.low <= 0 ? "An advantage is uncertain." : "The interval is above zero.")
+    );
+    setFinding(
+      els.killBody, booking, booking ? "Positive test savings" : "No clear savings",
+      `The threshold rule saved ${usd(saving.estimate)} per search on average versus booking immediately (95% interval ${usd(saving.low)} to ${usd(saving.high)}). These are historical results.`
+    );
+    els.attentionBars.replaceChildren();
+    for (const [label, value, cls] of [
       ["Rise prob.", attention.rise_probability, "fill"],
       ["Soonest", attention.soonest_departure, "fill muted"],
       ["Random", attention.random_expected, "fill warn"],
-    ];
-    els.attentionBars.innerHTML = bars
-      .map(([label, value, cls]) => {
-        const width = Math.max(0, Math.min(1, Number(value) || 0)) * 100;
-        return `<div class="bar-row"><span>${label}</span><div class="track"><div class="${cls}" style="width:${width}%"></div></div><span>${(width).toFixed(1)}%</span></div>`;
-      })
-      .join("");
-
-    // trigger CSS transition after paint
-    requestAnimationFrame(() => {
-      els.attentionBars.querySelectorAll(".fill").forEach((el) => {
-        const target = el.style.width;
-        el.style.width = "0%";
-        requestAnimationFrame(() => {
-          el.style.width = target;
-        });
-      });
-    });
-
-    const verdict = gates.product_verdict || "—";
-    els.evalFoot.textContent = `Verdict ${verdict} · ROC AUC ${Number(dashboard.eval?.roc_auc ?? 0).toFixed(3)} · n_test ${triage.n_test?.toLocaleString() || "—"}`;
-  }
-
-  function flightRows() {
-    if (state.imported?.rows?.length) return state.imported.rows;
-    return state.dashboard?.triage?.rows || [];
-  }
-
-  function pageRows() {
-    return (state.dashboard?.pages?.rows || []).slice(0, 25);
+    ]) {
+      const bar = node("div", "bar-row");
+      const track = node("div", "track");
+      const fill = node("div", cls);
+      fill.style.width = `${Math.max(0, Math.min(1, value)) * 100}%`;
+      track.append(fill);
+      bar.append(node("span", "", label), track, node("span", "", `${(100 * value).toFixed(1)}%`));
+      els.attentionBars.append(bar);
+    }
+    els.evalFoot.textContent = `September 2022 · ${triage.n_test.toLocaleString()} test searches · ROC AUC ${report.roc_auc.toFixed(3)}. Figures cover the public test set only.`;
   }
 
   function renderBacklog() {
-    const flights = flightRows();
-    const pages = pageRows();
-    els.flightCount.textContent = String(
-      state.dashboard?.triage?.n_test ?? flights.length
-    );
-    els.pageCount.textContent = String(
-      state.dashboard?.pages?.n_pages ?? pages.length
-    );
-
-    if (state.source === "flights") {
-      els.stageTitle.textContent = "Flight backlog";
-      els.stageMeta.textContent = state.imported
-        ? `Imported ${state.imported.n_rows} rows${state.imported.scored_with_model ? " · model scored" : " · soonest-departure fallback"}`
-        : `Held-out test trips · ranked by p(fare rises)`;
-      els.backlog.innerHTML = flights
-        .map((row, i) => {
-          const route = row.route || `${row.startingAirport}→${row.destinationAirport}`;
-          const advice = row.advice === "book" ? "context: lean book" : row.advice === "wait" ? "context: lean wait" : row.advice;
-          return `<li>
-            <span class="idx">${String(i + 1).padStart(2, "0")}</span>
-            <div>
-              <p class="item-title">${route}</p>
-              <p class="item-sub">${row.days_to_departure != null ? `${Math.round(row.days_to_departure)} days out` : "—"} · ${advice}</p>
-            </div>
-            <div class="item-meta">
-              <span class="fare">${money(row.min_fare)}</span>
-              <span class="prob"><span class="dot" aria-hidden="true"></span>Rise prob. ${pct(row.p_rise)}</span>
-            </div>
-          </li>`;
-        })
-        .join("") || `<li><span class="idx">—</span><div><p class="item-title">No flights yet</p></div></li>`;
-      return;
+    if (!state.dashboard) return;
+    const { triage, pages } = state.dashboard;
+    const inFlights = state.source === "flights";
+    const imported = state.imported;
+    const flights = imported || triage;
+    const rows = inFlights ? flights.rows.slice(0, 25) : pages.rows.slice(0, 25);
+    els.flightCount.textContent = (imported?.n_rows ?? triage.n_test).toLocaleString();
+    els.pageCount.textContent = pages.n_pages.toLocaleString();
+    els.drop.hidden = !inFlights;
+    els.run.textContent = imported ? "Restore examples" : "Reload examples";
+    document.querySelectorAll(".source").forEach(btn => {
+      const chosen = btn.dataset.source === state.source;
+      btn.classList.toggle("is-active", chosen);
+      btn.setAttribute("aria-pressed", String(chosen));
+    });
+    if (inFlights) {
+      els.stageTitle.textContent = imported ? "Your searches" : "Flight searches";
+      const sort = imported && !imported.scored_with_model
+        ? "Earliest departure first" : "Estimated probability of a higher fare seven days later";
+      els.stageMeta.textContent = `First ${rows.length} · ${sort}`;
+    } else {
+      els.stageTitle.textContent = "Saved pages";
+      els.stageMeta.textContent = `First ${rows.length} · ${pct(pages.type_accuracy)} type accuracy on ${pages.n_pages} test pages. The example policy prioritizes ${pages.time_sensitive_types.join(", ")}.`;
     }
-
-    els.stageTitle.textContent = "Saved pages";
-    els.stageMeta.textContent = `Type → urgency policy · sensitive: ${(state.dashboard?.pages?.time_sensitive_types || []).join(", ")}`;
-    els.backlog.innerHTML = pages
-      .map((row, i) => {
-        const now = row.advice === "act now";
-        return `<li>
-          <span class="idx">${String(i + 1).padStart(2, "0")}</span>
-          <div>
-            <p class="item-title">${hostFromUrl(row.url)}</p>
-            <p class="item-sub">${row.predicted_type} · true ${row.category} · p=${pct(row.p_predicted_type)}</p>
-            <span class="badge ${now ? "now" : "wait"}">${now ? "Act now" : "Can wait"}</span>
-          </div>
-          <div class="item-meta">
-            <span class="fare">${now ? "Soon" : "Later"}</span>
-          </div>
-        </li>`;
-      })
-      .join("");
+    const list = document.createDocumentFragment();
+    rows.forEach((row, i) => {
+      // Keep imported values and page titles as text, including special characters.
+      const item = node("li", "");
+      const detail = node("div", "");
+      const meta = node("div", "item-meta");
+      if (inFlights) {
+        const dates = row.flight_date ? ` · ${row.search_date} → ${row.flight_date}` : "";
+        detail.append(
+          node("p", "item-title", row.route.replace("->", " → ")),
+          node("p", "item-sub", `${row.days_to_departure} days out${dates}`)
+        );
+        meta.append(node("span", "fare", money(row.min_fare)));
+        if (row.p_rise != null) meta.append(node("span", "prob", `Rise ${pct(row.p_rise)}`));
+      } else {
+        detail.append(
+          node("p", "item-title", hostFromUrl(row.url)),
+          node("p", "item-sub", `Predicted ${row.predicted_type} · Labeled ${row.category}`)
+        );
+        meta.append(
+          node("span", row.time_sensitive ? "badge now" : "badge wait",
+               row.time_sensitive ? "Soon" : "Later"),
+          node("span", "prob", `Type ${pct(row.p_predicted_type)}`)
+        );
+      }
+      item.append(node("span", "idx", String(i + 1).padStart(2, "0")), detail, meta);
+      list.append(item);
+    });
+    els.backlog.replaceChildren(list);
   }
 
   async function loadDashboard() {
     state.loading = true;
     els.run.disabled = true;
-    showStatus("Fitting models on real processed data (first load can take a bit)…");
+    els.csv.disabled = true;
+    showStatus("Preparing historical searches and page predictions…");
     try {
-      const res = await fetch("/api/dashboard?top_n=25");
+      const res = await fetch("/api/dashboard");
       if (!res.ok) throw new Error(await res.text());
       state.dashboard = await res.json();
       state.imported = null;
-      els.dataNote.textContent =
-        `Public processed data · train ≤ ${state.dashboard.max_train_rows?.toLocaleString()} · test ≤ ${state.dashboard.max_eval_rows?.toLocaleString()}`;
+      els.dataNote.textContent = "Public test data · historical fares and website categories. Rankings are for review only.";
       renderGates(state.dashboard);
       renderBacklog();
       showStatus("");
@@ -173,25 +171,30 @@
     } finally {
       state.loading = false;
       els.run.disabled = false;
+      els.csv.disabled = false;
     }
   }
 
   async function importCsv(file) {
+    if (state.loading || !state.dashboard) return;
+    if (file.size > 2 * 1024 * 1024) {
+      showStatus("Choose a CSV up to 2 MB.", true);
+      return;
+    }
+    state.loading = true;
+    els.run.disabled = true;
+    els.csv.disabled = true;
     showStatus(`Importing ${file.name}…`);
     try {
-      const text = await file.text();
       const res = await fetch("/api/import/flights", {
         method: "POST",
         headers: { "Content-Type": "text/csv; charset=utf-8" },
-        body: text,
+        body: file,
       });
       const payload = await res.json();
       if (!res.ok) throw new Error(payload.error || res.statusText);
       state.imported = payload;
       state.source = "flights";
-      document.querySelectorAll(".source").forEach((btn) => {
-        btn.classList.toggle("is-active", btn.dataset.source === "flights");
-      });
       renderBacklog();
       showStatus(
         payload.note
@@ -200,27 +203,24 @@
       );
     } catch (err) {
       showStatus(`Import failed: ${err.message || err}`, true);
+    } finally {
+      state.loading = false;
+      els.run.disabled = false;
+      els.csv.disabled = false;
+      els.csv.value = "";
     }
   }
 
   document.querySelectorAll(".source").forEach((btn) => {
     btn.addEventListener("click", () => {
       state.source = btn.dataset.source;
-      document.querySelectorAll(".source").forEach((b) => b.classList.remove("is-active"));
-      btn.classList.add("is-active");
+      showStatus("");
       renderBacklog();
     });
   });
 
   els.run.addEventListener("click", () => {
     if (!state.loading) loadDashboard();
-  });
-
-  window.addEventListener("keydown", (event) => {
-    if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "r") {
-      event.preventDefault();
-      if (!state.loading) loadDashboard();
-    }
   });
 
   ["dragenter", "dragover"].forEach((name) => {

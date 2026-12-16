@@ -16,6 +16,7 @@ Usage
 from __future__ import annotations
 
 import argparse
+import hashlib
 import os
 import time
 from pathlib import Path
@@ -37,6 +38,10 @@ def build(source: Path, execute: bool, timeout: int) -> Path:
         "name": "python3",
     }
     notebook.metadata.pop("jupytext", None)
+    # Stable cell ids and no per-cell timestamps keep rebuild diffs readable.
+    for index, cell in enumerate(notebook.cells):
+        key = f"{source.stem}:{index}".encode()
+        cell.id = hashlib.sha256(key).hexdigest()[:12]
     if execute:
         # Some machines export MPLBACKEND=Agg, which the kernel would inherit
         # and which silently suppresses inline figures.
@@ -44,6 +49,7 @@ def build(source: Path, execute: bool, timeout: int) -> Path:
         client = NotebookClient(
             notebook,
             timeout=timeout,
+            record_timing=False,
             kernel_name="python3",
             resources={"metadata": {"path": str(OUTPUT)}},
         )

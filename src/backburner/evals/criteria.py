@@ -5,6 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Literal
 
+from backburner.validation import check_scalar
+
 RANDOM_ATTENTION_BASELINE = 0.20
 RANKING_KEEP_MARGIN_VS_SOONEST = 0.005
 RANKING_KEEP_ABOVE_RANDOM_MARGIN = 0.005
@@ -61,6 +63,8 @@ def decide_ship(
     mean_saving_vs_book_now: float,
     attention_top20_rise_prob: float,
     attention_top20_soonest: float,
+    saving_ci_low: float | None = None,
+    ranking_ci_low: float | None = None,
 ) -> ShipDecision:
     """Apply product kill criteria to measured test metrics.
 
@@ -74,25 +78,40 @@ def decide_ship(
         rise probability.
     attention_top20_soonest : float
         Same metric for the soonest-departure baseline.
+    saving_ci_low : float or None, default=None
+        Lower 95% bound on mean saving. Without it no savings claim is made.
+    ranking_ci_low : float or None, default=None
+        Lower paired 95% bound on the ranking difference. The ranking screen
+        uses point estimates. This bound qualifies the comparison.
 
     Returns
     -------
     ShipDecision
     """
-    policy_reasons: list[str] = []
-    if mean_saving_vs_book_now < 0.0:
-        policy: ShipVerdict = "KILL"
-        policy_reasons.append(
-            f"test mean_saving_vs_book_now={mean_saving_vs_book_now:.4f} < 0 "
-            "(honest: book-now wins)"
-        )
-    else:
-        policy = "KEEP"
-        policy_reasons.append(
-            f"test mean_saving_vs_book_now={mean_saving_vs_book_now:.4f} >= 0"
-        )
-
-    ranking_reasons: list[str] = []
+    for name, value in (
+        ("mean_saving_vs_book_now", mean_saving_vs_book_now),
+        ("attention_top20_rise_prob", attention_top20_rise_prob),
+        ("attention_top20_soonest", attention_top20_soonest),
+    ):
+        check_scalar(value, name, target_type=float)
+    for name, bound in (
+        ("saving_ci_low", saving_ci_low),
+        ("ranking_ci_low", ranking_ci_low),
+    ):
+        if bound is not None:
+            check_scalar(bound, name, target_type=float)
+    policy: ShipVerdict = (
+        "KEEP"
+        if mean_saving_vs_book_now > 0
+        and saving_ci_low is not None
+        and saving_ci_low > 0
+        else "KILL"
+    )
+    policy_reasons = [
+        "Mean savings and their lower 95% bound exceed zero against book-now."
+        if policy == "KEEP"
+        else "No demonstrated savings over book-now at 95% confidence."
+    ]
     beats_soonest = (
         attention_top20_rise_prob
         >= attention_top20_soonest + RANKING_KEEP_MARGIN_VS_SOONEST
@@ -101,22 +120,14 @@ def decide_ship(
         attention_top20_rise_prob
         >= RANDOM_ATTENTION_BASELINE + RANKING_KEEP_ABOVE_RANDOM_MARGIN
     )
-    if beats_soonest:
-        ranking_reasons.append(
-            "rise-prob top-20% share beats soonest-departure baseline by "
-            f">= {RANKING_KEEP_MARGIN_VS_SOONEST:.3f}"
-        )
-    if beats_random:
-        ranking_reasons.append(
-            "rise-prob top-20% share clearly above random 20% baseline"
-        )
-    if beats_soonest or beats_random:
-        ranking: ShipVerdict = "KEEP"
-    else:
-        ranking = "KILL"
-        ranking_reasons.append(
-            "rise-prob ranking did not beat soonest baseline or random floor"
-        )
+    ranking: ShipVerdict = "KEEP" if beats_soonest and beats_random else "KILL"
+    ranking_reasons = [
+        "Point estimates clear both margins for exploratory sorting."
+        if ranking == "KEEP"
+        else "Point estimates must clear both the departure-date and random baselines."
+    ]
+    if ranking_ci_low is None or ranking_ci_low <= 0:
+        ranking_reasons.append("An advantage over departure-date sorting is unproven.")
 
     ranking_useful = ranking == "KEEP"
     if ranking_useful and policy == "KEEP":

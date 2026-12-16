@@ -21,7 +21,12 @@ from backburner.validation import (
     check_X_y,
 )
 
-__all__ = ["MLPClassifier", "MLPRegressor"]
+__all__ = [
+    "MLPClassifier",
+    "MLPRegressor",
+    "init_mlp_weights",
+    "mlp_loss_and_gradients",
+]
 
 _ACTIVATIONS = ("relu", "tanh", "logistic")
 _SOLVERS = ("adam", "sgd")
@@ -126,7 +131,50 @@ def mlp_loss_and_gradients(
         Gradients with the shapes of ``coefs``.
     intercept_grads : list of ndarray
         Gradients with the shapes of ``intercepts``.
+
+    Raises
+    ------
+    ValueError, TypeError
+        If the options, dimensions, targets or parameter values are invalid.
     """
+    check_in_options(activation, "activation", _ACTIVATIONS)
+    check_in_options(loss, "loss", ("squared", "cross_entropy"))
+    check_scalar(alpha, "alpha", target_type=float, min_val=0.0)
+    X = check_array(X)
+    Y = check_array(Y, name="Y")
+    if len(coefs) == 0 or len(coefs) != len(intercepts):
+        raise ValueError("Provide one weight matrix and bias vector per layer.")
+    weights, biases = [], []
+    width = X.shape[1]
+    for index, (W, b) in enumerate(zip(coefs, intercepts, strict=True)):
+        W = check_array(W, name=f"coefs[{index}]")
+        b = check_array(b, name=f"intercepts[{index}]", ensure_2d=False)
+        if W.shape != (width, len(b)):
+            raise ValueError(f"Layer {index} needs weights of shape {(width, len(b))}.")
+        weights.append(W)
+        biases.append(b)
+        width = len(b)
+    if Y.shape != (len(X), width):
+        raise ValueError(f"Y must have shape {(len(X), width)}, got {Y.shape}.")
+    if loss == "cross_entropy" and (
+        np.any(Y < 0) or not np.allclose(Y.sum(axis=1), 1.0, rtol=0, atol=1e-12)
+    ):
+        raise ValueError(
+            "Each cross-entropy target must be a probability distribution."
+        )
+    return _loss_and_gradients(X, Y, weights, biases, activation, loss, alpha)
+
+
+def _loss_and_gradients(
+    X: NDArray[np.float64],
+    Y: NDArray[np.float64],
+    coefs: Sequence[NDArray[np.float64]],
+    intercepts: Sequence[NDArray[np.float64]],
+    activation: str,
+    loss: str,
+    alpha: float,
+) -> tuple[float, list[NDArray[np.float64]], list[NDArray[np.float64]]]:
+    """Compute backpropagation after validation, including in the training loop."""
     n_samples = X.shape[0]
     activations = _forward(X, coefs, intercepts, activation)
     output = activations[-1]
@@ -151,9 +199,6 @@ def mlp_loss_and_gradients(
     return data_loss + penalty, coef_grads, intercept_grads
 
 
-_loss_and_gradients = mlp_loss_and_gradients
-
-
 def init_mlp_weights(
     layer_sizes: Sequence[int], activation: str, rng: np.random.Generator
 ) -> tuple[list[NDArray[np.float64]], list[NDArray[np.float64]]]:
@@ -168,7 +213,33 @@ def init_mlp_weights(
 
     Exposed for finite-difference checks in teaching notebooks; training
     uses the same routine.
+
+    Parameters
+    ----------
+    layer_sizes : sequence of int
+        Positive widths including both the input and output layers.
+    activation : {"relu", "tanh", "logistic"}
+        Nonlinearity used for the hidden layers.
+    rng : numpy.random.Generator
+        Random stream from which to draw the weights.
+
+    Returns
+    -------
+    coefs, intercepts : lists of ndarray
+        One weight matrix and one zero bias vector for each adjacent pair.
+
+    Raises
+    ------
+    TypeError, ValueError
+        If a width, the activation or the random stream is invalid.
     """
+    if len(layer_sizes) < 2:
+        raise ValueError("layer_sizes must include input and output widths.")
+    for width in layer_sizes:
+        check_scalar(width, "layer_sizes entry", target_type=int, min_val=1)
+    check_in_options(activation, "activation", _ACTIVATIONS)
+    if not isinstance(rng, np.random.Generator):
+        raise TypeError("rng must be a numpy.random.Generator.")
     coefs, intercepts = [], []
     last = len(layer_sizes) - 2
     for layer, (fan_in, fan_out) in enumerate(
@@ -182,10 +253,6 @@ def init_mlp_weights(
         coefs.append(W)
         intercepts.append(np.zeros(fan_out))
     return coefs, intercepts
-
-
-# Internal alias kept for call sites inside this module and older tests.
-_init_weights = init_mlp_weights
 
 
 class _BaseMLP(BaseEstimator):
@@ -292,7 +359,7 @@ class _BaseMLP(BaseEstimator):
         batch_size = min(self.batch_size, n_samples)
 
         layer_sizes = [n_features, *self.hidden_layer_sizes, Y.shape[1]]
-        coefs, intercepts = _init_weights(layer_sizes, self.activation, rng)
+        coefs, intercepts = init_mlp_weights(layer_sizes, self.activation, rng)
         params = coefs + intercepts
         n_layers = len(coefs)
         # First-moment / velocity and (Adam only) second-moment buffers.

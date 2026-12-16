@@ -8,13 +8,16 @@ from sklearn.neural_network import MLPClassifier as SkMLPClassifier
 from sklearn.neural_network import MLPRegressor as SkMLPRegressor
 
 from backburner import NotFittedError
-from backburner.neural_networks import MLPClassifier, MLPRegressor
+from backburner.neural_networks import (
+    MLPClassifier,
+    MLPRegressor,
+    init_mlp_weights,
+    mlp_loss_and_gradients,
+)
 from backburner.neural_networks._mlp import (
     _activate,
     _activation_derivative,
     _forward,
-    _init_weights,
-    _loss_and_gradients,
 )
 
 XOR_X = np.array([[0.0, 0.0], [0.0, 1.0], [1.0, 0.0], [1.0, 1.0]])
@@ -55,7 +58,7 @@ def test_backprop_by_hand_on_one_unit_network() -> None:
     # delta_1 = delta_2 * W2 * relu'(a) = 5.8  ->  dW1 = x * 5.8 = 11.6, db1 = 5.8.
     coefs = [np.array([[0.5]]), np.array([[-2.0]])]
     intercepts = [np.array([0.1]), np.array([0.3])]
-    loss, coef_grads, intercept_grads = _loss_and_gradients(
+    loss, coef_grads, intercept_grads = mlp_loss_and_gradients(
         np.array([[2.0]]), np.array([[1.0]]), coefs, intercepts, "relu", "squared", 0.0
     )
     assert loss == pytest.approx(4.205)
@@ -85,12 +88,14 @@ def test_backprop_matches_finite_differences(activation, loss, hidden) -> None:
     intercepts = [rng.normal(scale=0.5, size=s) for s in sizes[1:]]
     alpha = 0.1
 
-    _, coef_grads, intercept_grads = _loss_and_gradients(
+    _, coef_grads, intercept_grads = mlp_loss_and_gradients(
         X, Y, coefs, intercepts, activation, loss, alpha
     )
 
     def objective() -> float:
-        return _loss_and_gradients(X, Y, coefs, intercepts, activation, loss, alpha)[0]
+        return mlp_loss_and_gradients(X, Y, coefs, intercepts, activation, loss, alpha)[
+            0
+        ]
 
     step = 1e-6
     for params, grads in ((coefs, coef_grads), (intercepts, intercept_grads)):
@@ -120,7 +125,7 @@ def test_activation_derivative_matches_finite_differences(activation) -> None:
 
 def test_forward_pass_shapes_and_linear_output() -> None:
     rng = np.random.default_rng(0)
-    coefs, intercepts = _init_weights([4, 7, 3, 2], "tanh", rng)
+    coefs, intercepts = init_mlp_weights([4, 7, 3, 2], "tanh", rng)
     activations = _forward(rng.normal(size=(5, 4)), coefs, intercepts, "tanh")
     assert [a.shape for a in activations] == [(5, 4), (5, 7), (5, 3), (5, 2)]
     # Hidden layers are squashed; the output layer is linear.
@@ -132,7 +137,7 @@ def test_forward_pass_shapes_and_linear_output() -> None:
 
 def test_initialization_scales() -> None:
     rng = np.random.default_rng(0)
-    coefs, intercepts = _init_weights([400, 300, 10], "relu", rng)
+    coefs, intercepts = init_mlp_weights([400, 300, 10], "relu", rng)
     # He: std = sqrt(2 / fan_in) for the layer feeding a ReLU.
     assert coefs[0].std() == pytest.approx(np.sqrt(2.0 / 400), rel=0.02)
     # Glorot uniform for the linear output layer: |w| <= sqrt(6 / (in + out)).
@@ -140,7 +145,7 @@ def test_initialization_scales() -> None:
     assert np.abs(coefs[1]).max() <= bound
     assert coefs[1].std() == pytest.approx(bound / np.sqrt(3.0), rel=0.05)
     assert all(np.all(b == 0.0) for b in intercepts)
-    tanh_coefs, _ = _init_weights([400, 300, 10], "tanh", rng)
+    tanh_coefs, _ = init_mlp_weights([400, 300, 10], "tanh", rng)
     assert np.abs(tanh_coefs[0]).max() <= np.sqrt(6.0 / 700)
 
 
@@ -496,3 +501,38 @@ def test_invalid_data_raises() -> None:
     model.fit(X, y.astype(float))
     with pytest.raises(ValueError, match="2 features"):
         model.predict(np.zeros((3, 4)))
+
+
+@pytest.mark.parametrize("sizes", [[1], [1, -2, 1], [1, 0]])
+def test_weight_initialization_requires_valid_widths(sizes) -> None:
+    with pytest.raises(ValueError, match="layer_sizes"):
+        init_mlp_weights(sizes, "relu", np.random.default_rng(1))
+
+
+@pytest.mark.parametrize(
+    ("patch", "message"),
+    [
+        ({"activation": "typo"}, "activation"),
+        ({"loss": "typo"}, "loss"),
+        ({"alpha": -1.0}, "alpha"),
+        ({"coefs": []}, "weight matrix"),
+        ({"intercepts": [np.zeros(3)]}, "Layer 0"),
+        ({"Y": np.ones((1, 2))}, "Y must have shape"),
+        ({"Y": np.ones((4, 1))}, "Y must have shape"),
+        ({"Y": np.ones((4, 2))}, "probability distribution"),
+    ],
+)
+def test_public_gradient_helper_rejects_invalid_inputs(patch, message) -> None:
+    # In particular, a single target row must never broadcast over the batch.
+    weights, biases = init_mlp_weights([2, 2], "relu", np.random.default_rng(0))
+    kwargs = dict(
+        X=XOR_X,
+        Y=np.eye(2)[XOR_Y],
+        coefs=weights,
+        intercepts=biases,
+        activation="relu",
+        loss="cross_entropy",
+        alpha=0.0,
+    )
+    with pytest.raises(ValueError, match=message):
+        mlp_loss_and_gradients(**(kwargs | patch))

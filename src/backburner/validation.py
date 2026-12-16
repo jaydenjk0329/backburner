@@ -66,7 +66,10 @@ def check_array(
         or infinity.
     """
     try:
-        array = np.asarray(X, dtype=dtype)
+        raw = np.asarray(X)
+        if np.iscomplexobj(raw):
+            raise ValueError("Complex values are not supported.")
+        array = np.asarray(raw, dtype=dtype)
     except (TypeError, ValueError) as exc:
         raise ValueError(
             f"{name} could not be converted to a numeric array: {exc}"
@@ -161,14 +164,27 @@ def check_classification_targets(y: NDArray) -> tuple[NDArray, NDArray[np.intp]]
     Raises
     ------
     ValueError
-        If ``y`` looks continuous.
+        If ``y`` contains missing, incompatible, or continuous values.
     """
+    if y.dtype.kind == "O":
+        # Object columns can hide missing values or continuous numeric labels.
+        # Reject mixed types before np.unique tries to sort incomparable values.
+        if all(isinstance(v, numbers.Real) for v in y):
+            if any(not np.isfinite(v) or v != int(v) for v in y):
+                raise ValueError("y must contain finite, discrete class labels.")
+        elif not all(isinstance(v, str | bytes) for v in y):
+            raise ValueError(
+                "y must contain numeric or string labels without missing values."
+            )
     if np.issubdtype(y.dtype, np.floating) and not np.all(np.mod(y, 1) == 0):
         raise ValueError(
             "y contains non-integer float values; classifiers need discrete "
             "class labels. Did you mean to use a regressor?"
         )
-    classes, y_encoded = np.unique(y, return_inverse=True)
+    try:
+        classes, y_encoded = np.unique(y, return_inverse=True)
+    except TypeError as exc:
+        raise ValueError("y must contain mutually comparable class labels.") from exc
     return classes, y_encoded.astype(np.intp)
 
 

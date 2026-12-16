@@ -141,3 +141,9 @@ def test_wrong_decision_length_and_reserved_names() -> None:
         evaluate_booking_policy(NOW, LATER, np.array([True]))
     with pytest.raises(ValueError, match="reserved"):
         compare_booking_policies(NOW, LATER, {"Always wait": np.ones(4, dtype=bool)})
+
+
+@pytest.mark.parametrize("threshold", [np.nan, np.inf, -np.inf])
+def test_threshold_policy_requires_a_finite_cutoff(threshold: float) -> None:
+    with pytest.raises(ValueError, match="threshold"):
+        threshold_policy([0.2, 0.8], threshold)

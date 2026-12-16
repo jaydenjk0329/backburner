@@ -233,3 +233,14 @@ def test_invalid_data_and_feature_mismatch(blobs) -> None:
     model = KMeans(n_clusters=4, random_state=0).fit(X)
     with pytest.raises(ValueError, match="2 features"):
         model.predict(np.zeros((3, 3)))
+
+
+def test_kmeans_resolves_close_points_with_a_large_common_offset() -> None:
+    X = np.array([[0.0], [1.0], [9.0], [10.0]]) + 1e10
+    model = KMeans(n_clusters=2, random_state=4).fit(X)
+    assert model.inertia_ == pytest.approx(1.0)
+    np.testing.assert_allclose(
+        np.sort(model.cluster_centers_.ravel() - 1e10), [0.5, 9.5]
+    )
+    np.testing.assert_array_equal(model.predict(X), model.labels_)
+    np.testing.assert_allclose(model.transform(X).min(axis=1), 0.5)

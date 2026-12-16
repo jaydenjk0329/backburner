@@ -415,13 +415,16 @@ print(f"Smallest cell: {int(count.min().min())} trips")
 #
 # **Roles.** Training rows fit the preprocessing and the models. Validation
 # rows choose the architecture, `alpha` and the decision threshold. Test
-# rows are used once, in section 7.
+# rows are scored in section 7 after these choices are frozen. Later
+# test comparisons diagnose the same models without changing them.
 #
 # **A second, internal hold-out.** Early stopping needs data the weights
 # were not fitted to. The network takes a random 10% of the *training* rows
 # for that. Those rows come from the same months as the rest of the training
 # data, so early stopping guards against memorizing training rows. It cannot
-# see how the model will do in a later month.
+# see how the model will do in a later month. This internal subset shares
+# the training preprocessor. August and September rows contribute neither
+# to those transformations nor to the parameter updates.
 #
 # **Preprocessing**, fitted on training rows only (the `prep` object created
 # in section 3): numeric features standardized with training means and
@@ -866,8 +869,9 @@ with pd.option_context("display.float_format", "{:.4f}".format):
 # 0.769). Thresholds scatter between 0.28 and 0.34 because the saving curve
 # is flat near its peak; validation saving averages \$0.98 per trip (std
 # \$0.08) against \$0.70 for logistic regression at threshold 0.38. Seed
-# noise is small on ranking metrics but still comparable to the extra saving
-# on August—a warning that dollar gains on validation may not repeat.
+# choice changes August savings by up to 20 cents per trip. The gap
+# between the average network and logistic regression is 29 cents.
+# September is the independent check on whether that gap persists.
 
 # %% [markdown]
 # ### 6.7 Same backprop as a regressor on `fare_change`
@@ -898,34 +902,31 @@ regressor = MLPRegressor(
     n_iter_no_change=8,
     random_state=0,
 ).fit(X["train"], y_change["train"])
-pred_change = {
-    name: regressor.predict(X[name]).ravel() for name in ("train", "valid", "test")
-}
-reg_rows = {
-    split: {
-        "MAE, MLPRegressor": mean_absolute_error(y_change[split], pred_change[split]),
-        "MAE, train-mean baseline": mean_absolute_error(
-            y_change[split], np.full_like(y_change[split], mean_change)
+median_change = float(np.median(y_change["train"]))
+
+
+def change_metrics(split: str) -> dict[str, float]:
+    """Compare with the training mean for squared loss and median for MAE."""
+    truth = y_change[split]
+    prediction = regressor.predict(X[split]).ravel()
+    return {
+        "MAE, MLPRegressor": mean_absolute_error(truth, prediction),
+        "MAE, train mean": mean_absolute_error(truth, np.full_like(truth, mean_change)),
+        "MAE, train median": mean_absolute_error(
+            truth, np.full_like(truth, median_change)
         ),
-        "R², MLPRegressor": r2_score(y_change[split], pred_change[split]),
+        "R², MLPRegressor": r2_score(truth, prediction),
     }
-    for split in ("train", "valid", "test")
-}
-print(
-    f"MLPRegressor stopped after {regressor.n_epochs_} epochs "
-    f"({regressor.n_layers_} layers, {sum(W.size for W in regressor.coefs_)} weights)."
-)
-pd.DataFrame(reg_rows).T
+
+
+print(f"MLPRegressor trained for {regressor.n_epochs_} epochs.")
+pd.DataFrame({name: change_metrics(name) for name in ("train", "valid")}).T
 
 # %% [markdown]
-# On the same standardized wait features, a 32-unit `MLPRegressor` (stopped
-# after 40 epochs, 1,440 weights) beats the constant train-mean guess of
-# `fare_change` on every split: validation MAE **0.212** vs baseline **0.238**,
-# test MAE **0.220** vs **0.245**, with $R^2$ **0.42 / 0.31 / 0.29** on
-# train / valid / test. Absolute errors are still large relative to typical
-# fare moves, so this is evidence that squared-loss backprop runs
-# correctly—not a claim that continuous fare-change forecasting is solved.
-# The booking decision in section 7 continues to use the **classifier**.
+# Validation MAE falls from 0.238 for the training mean to 0.212 for
+# the network, a drop of about 2.6 percentage points of today's fare.
+# A constant median is a useful second benchmark because it minimizes
+# training MAE. The classifier alone determines the booking threshold.
 
 # %% [markdown]
 # ### 6.8 Reference comparison against scikit-learn
@@ -1042,6 +1043,15 @@ with pd.option_context("display.float_format", "{:.4f}".format):
 # reported beside it, because the spread between them is part of the answer.
 
 # %%
+# Score the regression side experiment with the same frozen split.
+pd.Series(change_metrics("test"), name="September changes").to_frame()
+
+# %% [markdown]
+# The regression model explains about 29% of test variation. Mean absolute
+# error is 0.220, against 0.245 for the mean baseline. An average miss
+# of 22 percentage points makes a precise individual forecast difficult.
+
+# %%
 MAIN_SEED = 0
 test_metrics = pd.DataFrame(
     {
@@ -1148,6 +1158,18 @@ def saving_difference(current_fare: np.ndarray, future_and_waits: np.ndarray) ->
     )
 
 
+# Compare all fixed rules using the same trip-level bootstrap draws.
+saving_by_rule = {
+    name: bootstrap_metric(
+        mean_saving,
+        test["min_fare"].to_numpy(),
+        np.column_stack([test["future_min_fare"].to_numpy(), wait]),
+        groups=trip_id,
+        n_resamples=300,
+        random_state=0,
+    )
+    for name, wait in wait_test.items()
+}
 fares_now = test["min_fare"].to_numpy()
 fares_later = test["future_min_fare"].to_numpy()
 BOOT = dict(groups=trip_id, n_resamples=300, random_state=0)
@@ -1162,7 +1184,7 @@ print(
     f"ROC AUC, network minus logistic regression:  {bootstrap_metric(auc_difference, y['test'], both, **BOOT)}"
 )
 print(
-    f"Neural network saving vs book now (USD):     {bootstrap_metric(mean_saving, fares_now, np.column_stack([fares_later, network_wait]), **BOOT)}"
+    f"Neural network saving vs book now (USD):     {saving_by_rule['Neural network (seed 0)']}"
 )
 print(
     f"Saving, network minus logistic regression:   {bootstrap_metric(saving_difference, fares_now, np.column_stack([fares_later, network_wait, logistic_wait]), **BOOT)}"
@@ -1328,16 +1350,17 @@ for bucket in lead_bucket.cat.categories:
 pd.DataFrame(subgroup_rows).set_index("lead time").T
 
 # %% [markdown]
-# On test searches the network tracks the steep rise rate for departures
-# within two weeks more closely: observed 84.3%, network mean prediction
-# 76.9% against logistic 65.4%. For 36+ days it now underpredicts (27.6%
-# observed, 23.6% network, 28.5% logistic). By lead-time bucket the network
-# wins on ROC AUC at 8–14 days (0.696 vs 0.660) and 36+ days (0.649 vs
-# 0.602) and ties at 15–21 days (0.612). Dollar savings remain thin in every
-# bucket: logistic loses heavily at short and long leads (\$0.21 and \$1.08
-# per trip); the network is near zero everywhere (+\$0.03 at 8–14 days is
-# the largest). Better shape on lead time did not translate into reliable
-# savings.
+# For departures in 8–14 days, fares rose 84.3% of the time. The network
+# predicted 76.9% on average, closer than logistic regression's 65.4%.
+# At 36 days or more, logistic regression was closer (28.5% against 27.6%
+# observed and 23.6% for the network). In that same group the network
+# ranked trips more accurately, with ROC AUC 0.649 versus 0.602. Ranking
+# and calibration answer different questions.
+#
+# The network's mean saving ranges from a loss of 6 cents at 36+ days to
+# a gain of 9 cents at 15–21 days. Logistic regression loses 1.08 dollars
+# per search at 36+ days even though its average prediction is close to
+# the observed rise rate. A few costly waits can outweigh many small wins.
 
 # %% [markdown]
 # ## 8. Limits and failure modes
@@ -1403,7 +1426,7 @@ overfit.T
 # a stopping rule or penalty, capacity becomes memorization.
 
 # %% [markdown]
-# ### 8.2 Without feature scaling, training goes wrong from the first step
+# ### 8.2 How does input scale affect optimization?
 
 # %%
 # The chosen configuration, but fed the raw feature values (fares in
@@ -1439,8 +1462,13 @@ ax.plot(
     color=role_color("reference"),
     label="Raw features",
 )
-ax.axhline(np.log(2), color=role_color("neutral"), linestyle=":", linewidth=1)
-ax.text(1, np.log(2) * 0.93, "log 2: every trip at p = 0.5", fontsize=8, va="top")
+ax.axhline(
+    np.log(2),
+    color=role_color("neutral"),
+    linestyle=":",
+    linewidth=1,
+    label="Log loss at constant p = 0.5",
+)
 ax.set(
     xlabel="Epoch",
     ylabel="Mean training objective J (log scale)",
@@ -1470,14 +1498,15 @@ pd.DataFrame(
 ).T
 
 # %% [markdown]
-# Fed **raw** fares and distances (largest input 3,670 versus 18.2 after
-# standardizing), the same network starts at $J \approx 30$ instead of 1.35,
-# stops after 10 epochs instead of 21, and reaches validation ROC AUC 0.629,
-# log-loss 0.960 and Brier 0.284. The scaled run scores ROC AUC 0.771,
-# log-loss 0.577 and Brier 0.196. The objective barely moves from its first
-# epoch on raw features (1.53 after training versus 30.3 at the start). This
-# failure mode is practical, not theoretical: skip preprocessing and the
-# network never trains.
+# The largest raw feature is 3,670, compared with 18.2 after scaling. With
+# raw features the training objective falls sharply from 30.3 but continues
+# to oscillate. Standardizing the inputs gives a smoother learning curve.
+# The first epoch already reaches an objective near 1.35.
+#
+# On August searches the scaled model has lower log loss (0.577 versus
+# 0.663) and higher ROC AUC (0.771 versus 0.709). Both runs learned useful
+# patterns. These results favor scaling for this learning rate and
+# initialization. Retuning the optimizer could change the size of the gap.
 
 # %% [markdown]
 # ### 8.3 Is the gain over logistic regression larger than the seed-to-seed spread?
@@ -1534,45 +1563,11 @@ with pd.option_context("display.float_format", "{:.4f}".format):
 # Every seed's test ROC AUC (0.775–0.779) lies above logistic regression
 # (0.762), and the seed spread (std 0.002) is far smaller than the gap. Test
 # saving vs booking now spans -\$0.08 to +\$0.15 across seeds (std \$0.10),
-# straddling logistic's -\$0.10 and the zero line for "always book now." **On
-# ranking, the network clearly beats logistic beyond initialization luck; on
-# dollars the seeds disagree with each other about as much as they disagree
-# with logistic, and no seed's interval would justify betting on wait rules.**
-
-# %% [markdown]
-# ## 9. What this lets the user decide
-#
-# **What the results support.**
-#
-# - A small MLP with hidden layers (64, 32), ReLU, Adam, L2 penalty and early
-#   stopping improves **probability scores** on a later month over logistic
-#   regression: test ROC AUC 0.776 versus 0.762, log-loss 0.573 versus 0.601,
-#   and all five random seeds beat logistic on ROC AUC by more than the
-#   seed-to-seed spread. The gain is real for ranking trips by rise risk.
-# - The network partly fixes the lead-time shape logistic regression missed
-#   on training rows—especially for departures within two weeks—without
-#   beating "always book now" in dollars on September searches.
-# - **For money, the honest summary is unchanged from notebook 03:** book
-#   now. Seed 0 saves \$0.005 per trip (95% interval roughly -\$0.18 to
-#   +\$0.20); logistic regression loses \$0.10. The network is not a reliable
-#   way to pay less than booking today on this test month.
-#
-# **What they do not support.**
-#
-# - Treating the network as calibrated: mean predictions still sit near 50%
-#   while 57.6% of fares rose.
-# - Assuming nonlinear capacity pays for itself in dollars. Validation saving
-#   looked better on August; it did not survive to September with confidence.
-# - Claims beyond the same rows, splits and sellers as notebooks 03–04.
-#
-# **What to try next.**
-#
-# - Keep logistic regression or the network for **scoring** which trips look
-#   riskier, but pair any wait rule with monitoring on recent searches.
-# - Predict expected fare change in dollars, or combine rise probability with
-#   typical move size, so the threshold can trade off amounts not just labels.
-# - Notebook 08 aggregates these saved test results with other models on the
-#   same decision.
+# crossing zero. Every seed beats logistic regression's mean saving
+# of −0.096 dollars, but the designated network's paired advantage of
+# 0.101 dollars has a 95% interval of −0.045 to +0.254. Changing the
+# initialization affects the dollar result much more than the ordering.
+# Selecting a seed on September results would bias the comparison.
 
 # %%
 # Save the headline test numbers for the project-level comparison. The same
@@ -1587,6 +1582,7 @@ def record(
     policy_row: pd.Series,
 ) -> dict[str, object]:
     """One flat result row; None marks a field that does not apply."""
+    interval = saving_by_rule.get(policy_row.name)
     return {
         "model": model,
         "notebook": NOTEBOOK,
@@ -1599,6 +1595,8 @@ def record(
         "mean_price_paid": float(policy_row["mean_price_paid"]),
         "mean_saving_vs_book_now": float(policy_row["mean_saving_vs_book_now"]),
         "share_waiting": float(policy_row["share_waiting"]),
+        "saving_ci_low": None if interval is None else interval.low,
+        "saving_ci_high": None if interval is None else interval.high,
     }
 
 
@@ -1627,3 +1625,21 @@ records = [
 path = save_records("05_wait_models", records)
 print(f"Wrote {path.name}")
 pd.DataFrame(records).drop(columns="notebook")
+
+# %% [markdown]
+# ## 9. Can the network help a traveler decide when to buy?
+#
+# **The network improves the ranking of trips by risk.** The designated
+# two-layer model has test ROC AUC 0.776 versus 0.762 for logistic
+# regression. All five initializations improve ROC AUC and log loss. For
+# trips leaving in 8–14 days, the network also captures more of the high
+# rise rate. It still underestimates how often fares rose in September.
+#
+# **The evidence for waiting is weak.** Seed 0 saves about half a cent
+# per search compared with booking now. The 95% interval ranges from
+# losing 18 cents to saving 20 cents. The apparent August savings give a
+# traveler little reason to change purchase timing in September.
+#
+# The next experiment could forecast the dollar size of a change as well
+# as its direction. Notebook 08 asks a narrower question about prioritizing
+# trips for review when the traveler has limited time.

@@ -1,6 +1,6 @@
 [
   {
-    "model": "Baseline: yesterday's trip median",
+    "model": "Baseline: the previous trip median",
     "notebook": "02",
     "features": "market",
     "n_test": 15000,
@@ -13,9 +13,9 @@
     "notebook": "02",
     "features": "ticket + market",
     "n_test": 15000,
-    "mae": 70.93873039048597,
-    "rmse": 121.75333276614677,
-    "r2": 0.5652855824986805
+    "mae": 70.88813774097908,
+    "rmse": 121.61050962681989,
+    "r2": 0.5663048706046863
   },
   {
     "model": "KNN",

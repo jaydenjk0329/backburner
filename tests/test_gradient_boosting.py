@@ -130,6 +130,24 @@ def test_staged_predict_ends_at_predict(classification_data) -> None:
     np.testing.assert_array_equal(stages[-1], model.predict(X))
 
 
+def test_staged_probabilities_match_each_fitted_prefix(classification_data) -> None:
+    X, y = classification_data
+    model = GradientBoostingClassifier(n_estimators=4, random_state=7).fit(X, y)
+    stages = list(model.staged_predict_proba(X))
+    assert len(stages) == 4
+    for count, proba in enumerate(stages, start=1):
+        prefix = GradientBoostingClassifier(n_estimators=count, random_state=7).fit(
+            X, y
+        )
+        assert proba.shape == (len(X), 2)
+        np.testing.assert_allclose(proba.sum(axis=1), 1.0)
+        np.testing.assert_allclose(proba, prefix.predict_proba(X))
+    with pytest.raises(NotFittedError):
+        next(GradientBoostingClassifier().staged_predict_proba(X))
+    with pytest.raises(ValueError):
+        next(model.staged_predict_proba(X[:, :-1]))
+
+
 def test_subsample_is_reproducible_and_stochastic(regression_data) -> None:
     X, y = regression_data
     kwargs = {"n_estimators": 20, "subsample": 0.5}

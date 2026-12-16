@@ -117,3 +117,9 @@ def test_mismatched_or_empty_inputs() -> None:
         bootstrap_metric(mean_absolute_error, np.zeros(3), np.zeros(4))
     with pytest.raises(ValueError, match="non-empty"):
         bootstrap_metric(mean_absolute_error, np.zeros(0), np.zeros(0))
+
+
+@pytest.mark.parametrize("pred", [0.5, np.empty((3, 0)), np.ones((3, 1, 2))])
+def test_rejects_predictions_without_one_value_or_vector_per_row(pred) -> None:
+    with pytest.raises(ValueError, match="y_pred"):
+        bootstrap_metric(mean_absolute_error, np.arange(3), pred)

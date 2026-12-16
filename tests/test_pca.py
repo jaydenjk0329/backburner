@@ -225,3 +225,16 @@ def test_wrong_feature_counts(correlated_data) -> None:
         pca.transform(correlated_data[:, :4])
     with pytest.raises(ValueError, match="2 components"):
         pca.inverse_transform(np.zeros((3, 3)))
+
+
+@pytest.mark.parametrize("factor", [1e-20, 1.0, 1e12])
+def test_whitening_respects_numerical_rank_across_units(factor: float) -> None:
+    x = np.arange(12.0)
+    X = np.column_stack([x, 3 * x]) * factor
+    pca = PCA(whiten=True)
+    Z = pca.fit_transform(X)
+    assert np.std(Z[:, 0], ddof=1) == pytest.approx(1)
+    np.testing.assert_array_equal(Z[:, 1], 0)
+    np.testing.assert_allclose(
+        pca.inverse_transform(Z) / factor, X / factor, atol=1e-12
+    )

@@ -10,6 +10,7 @@ from collections.abc import Sequence
 from backburner.evals.fare_rise import format_eval_summary, run_fare_rise_eval
 from backburner.product.triage import format_triage_summary, run_triage
 from backburner.web.server import serve as serve_web
+from backburner.web.session import DEFAULT_MAX_EVAL_ROWS, DEFAULT_MAX_TRAIN_ROWS
 
 __all__ = ["main"]
 
@@ -46,7 +47,7 @@ def _build_parser() -> argparse.ArgumentParser:
 
     eval_cmd = sub.add_parser(
         "eval",
-        help="Run product eval and print JSON plus a human summary.",
+        help="Evaluate the ranking and booking rule on historical searches.",
     )
     eval_cmd.add_argument(
         "--max-train",
@@ -59,6 +60,9 @@ def _build_parser() -> argparse.ArgumentParser:
         type=int,
         default=None,
         help="Cap validation and test rows for a faster eval.",
+    )
+    eval_cmd.add_argument(
+        "--json", action="store_true", help="Print only machine-readable JSON."
     )
     eval_cmd.add_argument(
         "--no-notebook-reference",
@@ -87,7 +91,7 @@ def _build_parser() -> argparse.ArgumentParser:
         default=None,
         help=(
             "Cap training rows for the fare-rise model "
-            f"(default: web session {20_000:,})."
+            f"(default: web session {DEFAULT_MAX_TRAIN_ROWS:,})."
         ),
     )
     serve_cmd.add_argument(
@@ -96,7 +100,7 @@ def _build_parser() -> argparse.ArgumentParser:
         default=None,
         help=(
             "Cap validation and test rows for the fare-rise model "
-            f"(default: web session {8_000:,})."
+            f"(default: web session {DEFAULT_MAX_EVAL_ROWS:,})."
         ),
     )
     return parser
@@ -113,7 +117,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     Returns
     -------
     int
-        Exit code: triage always 0; eval 0 when ranking is useful, 2 on failure.
+        0 on success, 1 for a ranking below either margin, 2 on run failure.
     """
     parser = _build_parser()
     args = parser.parse_args(list(argv) if argv is not None else None)
@@ -124,7 +128,11 @@ def main(argv: Sequence[str] | None = None) -> int:
             triage_kwargs["max_train_rows"] = args.max_train
         if args.max_test is not None:
             triage_kwargs["max_eval_rows"] = args.max_test
-        report = run_triage(top_n=args.top_n, **triage_kwargs)
+        try:
+            report = run_triage(top_n=args.top_n, **triage_kwargs)
+        except (OSError, ValueError, RuntimeError) as exc:
+            print(f"triage failed: {exc}", file=sys.stderr)
+            return 2
         print(format_triage_summary(report))
         return 0
 
@@ -141,9 +149,14 @@ def main(argv: Sequence[str] | None = None) -> int:
         except (OSError, ValueError, RuntimeError) as exc:
             print(f"eval failed: {exc}", file=sys.stderr)
             return 2
-        print(json.dumps(report.to_json_dict(), indent=2, sort_keys=True))
-        print()
-        print(format_eval_summary(report))
+        if args.json:
+            print(
+                json.dumps(
+                    report.to_json_dict(), indent=2, sort_keys=True, allow_nan=False
+                )
+            )
+        else:
+            print(format_eval_summary(report))
         return 0 if report.ship_decision.ranking_useful else 1  # 2 only on run failure
 
     if args.command == "serve":

@@ -17,6 +17,7 @@ from backburner.datasets import (
 from backburner.decisions import attention_curve
 from backburner.linear_models import LogisticRegression
 from backburner.preprocessing import TabularPreprocessor
+from backburner.validation import check_scalar
 
 BOOK_NOW_THRESHOLD = 0.38
 TOP_ATTENTION_FRACTION = 0.20
@@ -143,6 +144,7 @@ def attention_share_at_top(
     float
         :math:`G(f)` from notebook 08 at ``f =`` ``top_fraction``.
     """
+    check_scalar(top_fraction, "top_fraction", target_type=float, min_val=0, max_val=1)
     _, share = attention_curve(priority, cost)
     index = int(round(top_fraction * len(cost)))
     return float(share[index])
@@ -170,13 +172,13 @@ def fit_fare_rise_logistic(
     }
     prep = make_flight_preprocessor(parts["train"])
     design = {name: prep.transform(part) for name, part in parts.items()}
-    labels = {name: part["fare_rises"].to_numpy() for name, part in parts.items()}
+    labels = splits.train["fare_rises"].to_numpy()
     model = LogisticRegression(
         alpha=_LOGISTIC_ALPHA,
         learning_rate=_LOGISTIC_LEARNING_RATE,
         max_iter=_LOGISTIC_MAX_ITER,
         tol=_LOGISTIC_TOL,
-    ).fit(design["train"], labels["train"])
+    ).fit(design["train"], labels)
     rise_probability = {name: model.predict_proba(design[name])[:, 1] for name in parts}
     return FareRiseBundle(
         model=model,

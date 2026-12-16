@@ -36,13 +36,13 @@ def test_decide_ship_keeps_ranking_when_beats_soonest_margin() -> None:
     assert ship.ranking == "KEEP"
 
 
-def test_decide_ship_keeps_ranking_above_random_floor() -> None:
+def test_ranking_above_random_still_has_to_clear_departure_baseline() -> None:
     ship = decide_ship(
         mean_saving_vs_book_now=-1.0,
         attention_top20_rise_prob=RANDOM_ATTENTION_BASELINE + 0.01,
         attention_top20_soonest=RANDOM_ATTENTION_BASELINE + 0.02,
     )
-    assert ship.ranking == "KEEP"
+    assert ship.ranking == "KILL"
     assert ship.policy == "KILL"
 
 
@@ -80,3 +80,68 @@ def test_run_fare_rise_eval_returns_required_keys() -> None:
 def test_run_fare_rise_eval_empty_test_raises() -> None:
     with pytest.raises(ValueError, match="empty"):
         run_fare_rise_eval(max_train_rows=0, max_eval_rows=0)
+
+
+@pytest.mark.parametrize(
+    ("mean", "low", "verdict"),
+    [
+        (0, 0, "KILL"),
+        (1, None, "KILL"),
+        (1, -0.1, "KILL"),
+        (1, 0, "KILL"),
+        (1, 0.25, "KEEP"),
+    ],
+)
+def test_savings_require_positive_lower_bound(mean, low, verdict) -> None:
+    ship = decide_ship(
+        mean_saving_vs_book_now=mean,
+        saving_ci_low=low,
+        attention_top20_rise_prob=0.15,
+        attention_top20_soonest=0.10,
+    )
+    assert ship.ranking == "KILL"
+    assert ship.policy == verdict
+
+
+@pytest.mark.parametrize("value", [float("inf"), float("nan"), -float("inf")])
+def test_nonfinite_claims_rejected(value: float) -> None:
+    with pytest.raises(ValueError):
+        decide_ship(
+            mean_saving_vs_book_now=value,
+            attention_top20_rise_prob=0.5,
+            attention_top20_soonest=0.25,
+        )
+
+
+def test_default_report_reproduces_notebook_results() -> None:
+    from backburner.reporting import load_records
+
+    report = run_fare_rise_eval()
+    ref = report.notebook_reference
+    assert ref is not None
+    assert report.roc_auc == pytest.approx(ref["roc_auc"])
+    assert report.threshold == ref["threshold"]
+    assert report.saving_interval.estimate == pytest.approx(
+        ref["mean_saving_vs_book_now"]
+    )
+    assert report.saving_interval.low < 0 < report.saving_interval.high
+    margin = next(
+        row
+        for row in load_records("08_backlog")
+        if row["task"] == "flight ranking difference"
+    )
+    assert report.ranking_difference.estimate == pytest.approx(margin["value"])
+    assert report.ranking_difference.low == pytest.approx(margin["ci_low"])
+    assert report.ranking_difference.high == pytest.approx(margin["ci_high"])
+    assert report.ship_decision.policy == "KILL"
+    assert "unproven" in " ".join(report.ship_decision.ranking_reasons)
+
+
+@pytest.mark.parametrize("fraction", [-0.1, 1.1, float("nan")])
+def test_attention_fraction_must_be_a_probability(fraction: float) -> None:
+    import numpy as np
+
+    from backburner.product import attention_share_at_top
+
+    with pytest.raises(ValueError, match="top_fraction"):
+        attention_share_at_top(np.array([1.0, 0.0]), np.array([2.0, 3.0]), fraction)

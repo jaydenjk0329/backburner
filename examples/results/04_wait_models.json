@@ -10,7 +10,9 @@
     "threshold": null,
     "mean_price_paid": 122.41101894594829,
     "mean_saving_vs_book_now": 0.0,
-    "share_waiting": 0.0
+    "share_waiting": 0.0,
+    "saving_ci_low": null,
+    "saving_ci_high": null
   },
   {
     "model": "Always wait",
@@ -23,7 +25,9 @@
     "threshold": null,
     "mean_price_paid": 143.90855904897055,
     "mean_saving_vs_book_now": -21.497540103022256,
-    "share_waiting": 1.0
+    "share_waiting": 1.0,
+    "saving_ci_low": null,
+    "saving_ci_high": null
   },
   {
     "model": "Baseline: training base rate",
@@ -36,7 +40,9 @@
     "threshold": 0.0,
     "mean_price_paid": 122.41101894594829,
     "mean_saving_vs_book_now": 0.0,
-    "share_waiting": 0.0
+    "share_waiting": 0.0,
+    "saving_ci_low": 0.0,
+    "saving_ci_high": 0.0
   },
   {
     "model": "Logistic regression",
@@ -49,7 +55,9 @@
     "threshold": 0.38,
     "mean_price_paid": 122.50709425646464,
     "mean_saving_vs_book_now": -0.09607531051635743,
-    "share_waiting": 0.2454
+    "share_waiting": 0.2454,
+    "saving_ci_low": -0.2670064735407241,
+    "saving_ci_high": 0.08926917877022719
   },
   {
     "model": "Decision tree",
@@ -62,7 +70,9 @@
     "threshold": 0.39,
     "mean_price_paid": 123.24891425526937,
     "mean_saving_vs_book_now": -0.8378953093210856,
-    "share_waiting": 0.3317333333333333
+    "share_waiting": 0.3317333333333333,
+    "saving_ci_low": -1.1018836502402818,
+    "saving_ci_high": -0.5836912231486286
   },
   {
     "model": "Random forest",
@@ -75,7 +85,9 @@
     "threshold": 0.33,
     "mean_price_paid": 122.57257359746298,
     "mean_saving_vs_book_now": -0.16155465151468912,
-    "share_waiting": 0.2782
+    "share_waiting": 0.2782,
+    "saving_ci_low": -0.3407171868031628,
+    "saving_ci_high": 0.020772296130734218
   },
   {
     "model": "Gradient boosting",
@@ -88,7 +100,9 @@
     "threshold": 0.31,
     "mean_price_paid": 122.57672161610921,
     "mean_saving_vs_book_now": -0.16570267016092935,
-    "share_waiting": 0.3112666666666667
+    "share_waiting": 0.3112666666666667,
+    "saving_ci_low": -0.3861431072301092,
+    "saving_ci_high": 0.012024401239913496
   },
   {
     "model": "AdaBoost",
@@ -101,6 +115,8 @@
     "threshold": 0.43,
     "mean_price_paid": 122.66031557057698,
     "mean_saving_vs_book_now": -0.2492966246287028,
-    "share_waiting": 0.2866
+    "share_waiting": 0.2866,
+    "saving_ci_low": -0.43460348410830235,
+    "saving_ci_high": -0.03963419263082073
   }
 ]

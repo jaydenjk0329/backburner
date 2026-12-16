@@ -40,8 +40,9 @@ class PCA(BaseEstimator, TransformerMixin):
 
     The projection is :math:`Z = X_c V_k` (divided column-wise by
     :math:`\sqrt{\lambda_j}` when ``whiten=True``), and the reconstruction is
-    :math:`\hat X = Z V_k^\top + \mu`. By the Eckart-Young theorem this is the
-    best rank-:math:`k` approximation, with squared error
+    :math:`\hat X = Z V_k^\top + \mu` after reversing any whitening.
+    By the Eckart-Young theorem this is the best rank-:math:`k` approximation,
+    with squared error
     :math:`\lVert X_c - \hat X_c \rVert_F^2 = \sum_{j > k} \sigma_j^2`.
 
     Singular vectors are only defined up to sign. To make results
@@ -60,8 +61,10 @@ class PCA(BaseEstimator, TransformerMixin):
           fraction.
     whiten : bool, default=False
         If True, scale the projected coordinates to unit sample variance.
-        Components whose variance is exactly zero are left at zero instead of
-        being divided by zero.
+        Treat singular values at or below
+        :math:`\epsilon \max(n, p) \sigma_1` as numerical zeros, where
+        :math:`\epsilon` is machine precision and :math:`p` is the feature
+        count. The corresponding coordinates stay zero.
 
     Attributes
     ----------
@@ -207,11 +210,11 @@ class PCA(BaseEstimator, TransformerMixin):
         return self
 
     def _whitening_scale(self) -> NDArray[np.float64]:
-        # Near-zero eigenvalues are numerical noise on a deficient subspace.
-        # Treat them as exactly zero so whitening leaves those scores at 0
-        # instead of dividing by a tiny scale and exploding.
-        scale = np.sqrt(np.maximum(self.explained_variance_, 0.0))
-        return np.where(scale > np.finfo(np.float64).eps, scale, 0.0)
+        # A relative rank tolerance is invariant to a change of measurement
+        # units. An absolute epsilon can erase small signals or amplify noise.
+        scale = self.singular_values_ / np.sqrt(self.n_samples_ - 1)
+        tol = np.finfo(float).eps * max(self.n_samples_, self.n_features_in_)
+        return np.where(scale > scale[0] * tol, scale, 0.0)
 
     def transform(self, X: ArrayLike) -> NDArray[np.float64]:
         """Project ``X`` onto the principal components.

@@ -3,40 +3,40 @@
     "model": "Most frequent class",
     "notebook": "06_page_type_pca",
     "representation": "none",
-    "n_test": 272,
-    "accuracy": 0.08455882352941177,
-    "macro_f1": 0.010395480225988702
+    "n_test": 275,
+    "accuracy": 0.08727272727272728,
+    "macro_f1": 0.010702341137123745
   },
   {
     "model": "k-NN on TF-IDF",
     "notebook": "06_page_type_pca",
     "representation": "TF-IDF, 2000 words",
-    "n_test": 272,
-    "accuracy": 0.8933823529411765,
-    "macro_f1": 0.8387480993404866
+    "n_test": 275,
+    "accuracy": 0.8763636363636363,
+    "macro_f1": 0.8465687258095854
   },
   {
     "model": "k-NN on PCA",
     "notebook": "06_page_type_pca",
     "representation": "TF-IDF + PCA, 200 components",
-    "n_test": 272,
-    "accuracy": 0.9117647058823529,
-    "macro_f1": 0.8564101080661928
+    "n_test": 275,
+    "accuracy": 0.8763636363636363,
+    "macro_f1": 0.8221615329433675
   },
   {
     "model": "Logistic regression on TF-IDF",
     "notebook": "06_page_type_pca",
     "representation": "TF-IDF, 2000 words",
-    "n_test": 272,
-    "accuracy": 0.9117647058823529,
-    "macro_f1": 0.8551776365713714
+    "n_test": 275,
+    "accuracy": 0.8945454545454545,
+    "macro_f1": 0.8380923616015549
   },
   {
     "model": "Logistic regression on PCA",
     "notebook": "06_page_type_pca",
-    "representation": "TF-IDF + PCA, 30 components",
-    "n_test": 272,
-    "accuracy": 0.8933823529411765,
-    "macro_f1": 0.8377810915692632
+    "representation": "TF-IDF + PCA, 100 components",
+    "n_test": 275,
+    "accuracy": 0.9018181818181819,
+    "macro_f1": 0.8757767101450038
   }
 ]

@@ -1,8 +1,9 @@
 # Development conventions
 
-These rules keep every estimator in `backburner` consistent. The reference
-example is `src/backburner/linear_models/_linear_regression.py` with
-`tests/test_linear_regression.py`.
+[Linear regression](../src/backburner/linear_models/_linear_regression.py)
+and its [analytical tests](../tests/test_linear_regression.py) illustrate
+the package conventions. The [shared tests](../tests/test_base.py) check
+all exported estimator classes.
 
 ## Estimator contract
 
@@ -26,10 +27,11 @@ example is `src/backburner/linear_models/_linear_regression.py` with
    `classes_` order and rows summing to 1.
 6. Randomized estimators take `random_state: int | np.random.Generator | None`
    and draw all randomness from `check_random_state(self.random_state)` inside
-   `fit`. The same seed and data must give identical results.
-7. Core algorithmic behavior is written with NumPy. Nothing under `src/`
-   imports scikit-learn; it is a reference used only in tests and in clearly
-   labeled notebook comparisons.
+   `fit`. Pass an integer seed to repeat the same fit. A supplied generator
+   advances as it draws values. `clone()` copies its current state into a
+   separate generator and leaves learned attributes behind.
+7. Core algorithmic behavior is written with NumPy. Scikit-learn is a
+   reference used only in tests and in labeled notebook comparisons.
 
 ## Documentation and typing
 
@@ -46,25 +48,20 @@ example is `src/backburner/linear_models/_linear_regression.py` with
 
 ## Tests
 
-Each estimator needs tests for:
+Start with a hand-computable example. Test the core operation, such as an
+impurity reduction, a distance calculation or a gradient checked by finite
+differences. Exercise invalid inputs, unfitted calls, output shapes and
+repeatability with a fixed seed.
 
-- a small example whose answer can be worked out by hand;
-- core computations (gradients checked by finite differences, impurity,
-  distances, and so on);
-- invalid data, invalid hyperparameters, and use before `fit`;
-- output shapes and dtypes;
-- determinism under a fixed `random_state`;
-- agreement with scikit-learn where the objectives match, allowing for
-  equivalent answers (PCA component signs, permuted cluster labels).
-
-Tests are never weakened to make a failure pass. A real disagreement is fixed
-in the implementation or explained in the test.
+Compare with scikit-learn when the objectives match. Account for equivalent
+solutions, such as PCA sign flips and permutations of cluster labels.
+Explain any remaining discrepancy in the relevant test.
 
 ## Commands
 
 ```bash
-uv sync --locked
-uv run pytest -q
-uv run ruff check .
-uv run ruff format --check .
+uv sync --locked --group dev
+uv run --locked pytest --doctest-modules src tests -q
+uv run --locked ruff check .
+uv run --locked ruff format --check .
 ```

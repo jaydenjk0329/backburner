@@ -8,17 +8,14 @@ import numpy as np
 import pandas as pd
 
 from backburner.datasets import load_wait_splits
-from backburner.decisions import evaluate_booking_policy, threshold_policy
+from backburner.evals.fare_rise import FareRiseEvalReport, evaluate_fare_rise_bundle
 from backburner.product.wait_protocol import (
     BOOK_NOW_THRESHOLD,
-    TOP_ATTENTION_FRACTION,
     FareRiseBundle,
-    attention_share_at_top,
     fit_fare_rise_logistic,
     flight_route_label,
-    soonest_departure_priority,
-    waiting_cost,
 )
+from backburner.validation import check_scalar
 
 __all__ = ["TriageReport", "run_triage"]
 
@@ -40,9 +37,11 @@ class TriageReport:
     mean_saving_vs_book_now : float
         Test dollars saved per trip at ``BOOK_NOW_THRESHOLD``.
     policy_claims_savings : bool
-        False when mean saving is not positive (honest messaging).
+        True only when the mean saving and lower interval bound are positive.
     n_test : int
-        Number of test trips scored.
+        Number of test searches scored.
+    evaluation : FareRiseEvalReport
+        Frozen comparisons and grouped bootstrap intervals.
     """
 
     table: pd.DataFrame
@@ -52,6 +51,7 @@ class TriageReport:
     mean_saving_vs_book_now: float
     policy_claims_savings: bool
     n_test: int
+    evaluation: FareRiseEvalReport
 
 
 def run_triage(
@@ -78,55 +78,49 @@ def run_triage(
     -------
     TriageReport
     """
+    check_scalar(top_n, "top_n", target_type=int, min_val=1)
     splits = load_wait_splits(
         max_train_rows=max_train_rows,
         max_eval_rows=max_eval_rows,
         random_state=random_state,
     )
     bundle = fit_fare_rise_logistic(splits)
-    return _triage_from_bundle(bundle, top_n=top_n, threshold=threshold)
+    evaluation = evaluate_fare_rise_bundle(
+        bundle, threshold=threshold, results_stem=None
+    )
+    return _triage_from_bundle(bundle, top_n=top_n, evaluation=evaluation)
 
 
 def _triage_from_bundle(
     bundle: FareRiseBundle,
     *,
     top_n: int,
-    threshold: float,
+    evaluation: FareRiseEvalReport,
 ) -> TriageReport:
     test = bundle.splits.test
     probability = bundle.rise_probability["test"]
-    cost = waiting_cost(test)
-    wait = threshold_policy(probability, threshold)
-    policy = evaluate_booking_policy(
-        test["min_fare"].to_numpy(),
-        test["future_min_fare"].to_numpy(),
-        wait,
-    )
-    order = np.argsort(-probability, kind="stable")
+    check_scalar(top_n, "top_n", target_type=int, min_val=1)
+    order = np.argsort(-probability, kind="stable")[:top_n]
     routes = flight_route_label(test)
-    advice = np.where(wait, "wait", "book")
     ranked = pd.DataFrame(
         {
             "route": routes[order],
             "days_to_departure": test["days_to_departure"].to_numpy()[order],
             "min_fare": test["min_fare"].to_numpy()[order],
             "p_rise": probability[order],
-            "advice": advice[order],
+            "flight_date": test["flightDate"].dt.strftime("%Y-%m-%d").to_numpy()[order],
+            "search_date": test["searchDate"].dt.strftime("%Y-%m-%d").to_numpy()[order],
         }
-    ).head(top_n)
-    rise_share = attention_share_at_top(probability, cost, TOP_ATTENTION_FRACTION)
-    soonest_share = attention_share_at_top(
-        soonest_departure_priority(test), cost, TOP_ATTENTION_FRACTION
     )
-    mean_saving = policy.mean_saving_vs_book_now
     return TriageReport(
         table=ranked,
-        attention_top20_rise_prob=rise_share,
-        attention_top20_soonest=soonest_share,
-        attention_top20_random=TOP_ATTENTION_FRACTION,
-        mean_saving_vs_book_now=mean_saving,
-        policy_claims_savings=mean_saving > 0.0,
+        attention_top20_rise_prob=evaluation.attention_top20_rise_prob,
+        attention_top20_soonest=evaluation.attention_top20_soonest,
+        attention_top20_random=evaluation.attention_top20_random,
+        mean_saving_vs_book_now=evaluation.mean_saving_vs_book_now,
+        policy_claims_savings=evaluation.ship_decision.policy == "KEEP",
         n_test=len(test),
+        evaluation=evaluation,
     )
 
 
@@ -143,8 +137,7 @@ def format_triage_summary(report: TriageReport) -> str:
     str
     """
     lines = [
-        f"Backburner triage — {report.n_test:,} test trips "
-        f"(threshold p_rise >= {BOOK_NOW_THRESHOLD:.2f} → book now)",
+        f"Backburner — {report.n_test:,} historical searches ranked for review",
         "",
         report.table.to_string(index=False, float_format=lambda x: f"{x:,.3f}"),
         "",
@@ -153,15 +146,12 @@ def format_triage_summary(report: TriageReport) -> str:
         f"  soonest-departure baseline: {report.attention_top20_soonest:.3f}",
         f"  random 20% (expected): {report.attention_top20_random:.3f}",
     ]
-    if report.policy_claims_savings:
-        lines.append(
-            f"Booking policy vs book-now: "
-            f"${report.mean_saving_vs_book_now:+.2f} per trip (test)."
-        )
-    else:
-        lines.append(
-            "Booking policy: does not beat book-now on test "
-            f"(mean ${report.mean_saving_vs_book_now:+.2f} per trip); "
-            "ranking still guides what to look at first."
-        )
+    lines.extend(
+        [
+            f"  Paired share difference: {report.evaluation.ranking_difference}",
+            f"  Mean saving vs booking now (USD): {report.evaluation.saving_interval}",
+            *report.evaluation.ship_decision.ranking_reasons,
+            *report.evaluation.ship_decision.policy_reasons,
+        ]
+    )
     return "\n".join(lines)

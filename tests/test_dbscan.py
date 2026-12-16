@@ -236,3 +236,10 @@ def test_k_distance_is_consistent_with_dbscan_core_points(moons_and_noise) -> No
 def test_k_distance_invalid_k(k, error) -> None:
     with pytest.raises(error):
         k_distance(np.arange(8.0).reshape(4, 2), k)
+
+
+def test_large_common_offset_does_not_join_separate_neighborhoods() -> None:
+    X = np.array([[0.0], [1.0], [9.0], [10.0]]) + 1e10
+    labels = DBSCAN(eps=1.5, min_samples=2).fit_predict(X)
+    np.testing.assert_array_equal(labels, [0, 0, 1, 1])
+    np.testing.assert_allclose(k_distance(X, k=1), 1.0)

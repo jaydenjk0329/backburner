@@ -41,7 +41,6 @@
 
 # %%
 # %matplotlib inline
-import time
 import warnings
 
 import matplotlib.pyplot as plt
@@ -81,16 +80,41 @@ from backburner.trees import DecisionTreeClassifier, entropy_impurity, gini_impu
 
 use_style()
 pd.set_option("display.float_format", "{:,.3f}".format)
-RUN_START = time.perf_counter()
 
 # %% [markdown]
 # ## 2. Data
 #
-# Same wait-task table as notebooks 03 and 05: `load_wait_splits()` with default
-# arguments builds `fare_rises` from today's `min_fare` and `future_min_fare`,
-# keeps features known on the search day, and applies the chronological split
-# with seven-day gaps (section 5). Source and feature definitions are in
-# notebook 03 and `data/README.md`.
+# Dillon Wong’s [Flight Prices](https://www.kaggle.com/datasets/dilwong/flightprices)
+# (CC BY 4.0) records one-way Expedia listings between 16 US airports in
+# April–October 2022. For a given route and flight date, the unit here is
+# one search day. The builder aggregates all tickets observed on that day.
+# `fare_rises` is 1 if the cheapest fare exactly seven days later exceeds
+# today's minimum, and 0 for a tie or fall. We need observations on days
+# −7, −1, 0 and +7. Trips that disappear before the follow-up are missing,
+# so the results cannot describe the risk of losing the last available seat.
+#
+# **Features**, all known on the search day:
+#
+# | Feature | Meaning |
+# | --- | --- |
+# | `min_fare` | Cheapest fare on offer today (USD) |
+# | `median_fare` | Median fare across today's tickets for the trip (USD) |
+# | `fare_spread` | `median_fare / min_fare - 1`: how far the cheapest ticket sits below the typical one |
+# | `days_to_departure` | Flight date minus search date |
+# | `n_itineraries` | Number of tickets offered |
+# | `share_nonstop` | Fraction of those tickets that are nonstop |
+# | `mean_seats_remaining` | Mean "seats remaining" across tickets |
+# | `seats_at_min_fare` | "Seats remaining" on the cheapest ticket |
+# | `share_basic_economy` | Fraction of tickets that are basic economy |
+# | `distance_miles` | Median distance of the tickets |
+# | `fare_change_1d`, `fare_change_7d` | Relative change of the cheapest fare since yesterday and since a week ago |
+# | `is_weekend_flight` | 1 if the flight is on Saturday or Sunday |
+# | `search_day_of_week` | 0 = Monday ... 6 = Sunday |
+# | `startingAirport`, `destinationAirport` | Route endpoints (categorical) |
+#
+# The future fare and relative change are outcomes used for scoring.
+# The chronological gaps in section 5 keep future outcomes from crossing
+# into the next period, although a trip may be searched in several periods.
 
 # %%
 splits = load_wait_splits()
@@ -187,17 +211,19 @@ plt.show()
 #            + \log(K-1)\Bigr)$$
 #
 # and updates $w_i \leftarrow w_i \exp(\alpha_m \cdot \mathbf{1}[h_m(x_i)\ne y_i])$
-# before renormalizing. The decision function sums $\alpha_m$ over trees
-# voting for each class (columns sum to zero); `predict_proba` applies a
-# softmax with temperature $(K-1)$.
+# before renormalizing. For each round, the predicted class receives
+# $+\alpha_m$ and every other class receives $-\alpha_m/(K-1)$. Dividing
+# the summed scores by $\sum_m \alpha_m$ gives a vector $f$ with zero
+# sum for each row. `predict_proba` computes $\mathrm{softmax}(f/(K-1))$.
 #
 # ### 4.4 Gradient boosting for log-loss
 #
 # `GradientBoostingClassifier` fits regression trees to the **negative gradient**
-# of log-loss. With log-odds $F$ and $p=\sigma(F)$, the gradient for the
-# positive class is $y - p$. Each stage adds `learning_rate` times a shallow
-# tree whose leaves are Newton steps on the residual. The ensemble score starts
-# at the logit of the training base rate (`init_`).
+# of log-loss. With log-odds $F$ and $p=\sigma(F)$, the negative gradient
+# is $y-p$. The initial score is the logit of the training base rate.
+# A tree partitions the residuals. For each leaf $L$, the update adds
+# `learning_rate` times $\sum_{i\in L}(y_i-p_i)/\sum_{i\in L}p_i(1-p_i)$
+# to its log-odds, a Newton step using the curvature of log-loss.
 
 # %%
 # Hand-worked impurity on six toy trips: one numeric feature, binary label.
@@ -364,21 +390,6 @@ def choose_threshold(curve: pd.DataFrame) -> float:
     return float(curve["saving"].idxmax())
 
 
-def fit_policy(
-    name: str,
-    probability: dict[str, np.ndarray],
-) -> tuple[float, pd.Series]:
-    curve = saving_curve(valid, probability["valid"])
-    threshold = choose_threshold(curve)
-    wait_test = threshold_policy(probability["test"], threshold)
-    policies = compare_booking_policies(
-        test["min_fare"],
-        test["future_min_fare"],
-        {name: wait_test},
-    )
-    return threshold, policies.loc[name]
-
-
 # %% [markdown]
 # ### 6.1 Baselines and logistic regression comparator
 
@@ -390,7 +401,7 @@ logistic = LogisticRegression(
     alpha=1e-3, learning_rate=2.0, max_iter=600, tol=1e-7
 ).fit(X_log["train"], y["train"])
 p_logistic = {name: logistic.predict_proba(X_log[name])[:, 1] for name in PARTS}
-log_threshold, log_policy = fit_policy("Logistic regression", p_logistic)
+log_threshold = choose_threshold(saving_curve(valid, p_logistic["valid"]))
 
 print(f"Logistic validation threshold: {log_threshold:.2f}")
 pd.DataFrame(
@@ -404,8 +415,8 @@ pd.DataFrame(
 
 # %% [markdown]
 # Logistic regression on the notebook 03 recipe reproduces the same validation
-# threshold (0.38) and, on test, ROC AUC 0.762 and mean saving -\$0.10 per
-# trip (section 7). It remains the linear comparator for every ensemble below.
+# threshold (0.38) and August ROC AUC (0.746). It is the linear comparator
+# for the ensembles in the rest of this notebook.
 
 # %% [markdown]
 # ### 6.2 Decision tree depth
@@ -464,7 +475,7 @@ chosen_depth = int(
 )
 tree = DecisionTreeClassifier(max_depth=chosen_depth).fit(X_tree["train"], y["train"])
 p_tree = {name: tree.predict_proba(X_tree[name])[:, pos_index] for name in PARTS}
-tree_threshold, tree_policy = fit_policy("Decision tree", p_tree)
+tree_threshold = choose_threshold(saving_curve(valid, p_tree["valid"]))
 depth_search
 
 # %%
@@ -552,7 +563,7 @@ ax.legend()
 plt.show()
 
 p_forest = {name: forest.predict_proba(X_tree[name])[:, pos_index] for name in PARTS}
-forest_threshold, forest_policy = fit_policy("Random forest", p_forest)
+forest_threshold = choose_threshold(saving_curve(valid, p_forest["valid"]))
 print(f"Forest OOB accuracy (training period): {forest.oob_score_:.3f}")
 print(
     f"Forest validation log-loss: 1 tree {forest_curve[0]:.4f}, "
@@ -618,23 +629,10 @@ boost_params = {
 boost = GradientBoostingClassifier(**boost_params).fit(X_tree["train"], y["train"])
 
 
-def staged_positive_proba(
-    model: GradientBoostingClassifier, features: np.ndarray
-) -> list[np.ndarray]:
-    """Validation log-loss by round from init_ and leaf Newton steps."""
-    raw = np.full(features.shape[0], model.init_)
-    curves: list[np.ndarray] = []
-    for member in model.estimators_:
-        raw = raw + model.learning_rate * member.predict(features)
-        prob = 1.0 / (1.0 + np.exp(-raw))
-        curves.append(prob.copy())
-    return curves
-
-
 boost_valid_curve = np.array(
     [
-        log_loss(y["valid"], np.clip(stage, 1e-15, 1 - 1e-15))
-        for stage in staged_positive_proba(boost, X_tree["valid"])
+        log_loss(y["valid"], stage[:, 1])
+        for stage in boost.staged_predict_proba(X_tree["valid"])
     ]
 )
 best_rounds = int(np.argmin(boost_valid_curve)) + 1
@@ -643,12 +641,16 @@ best_rounds = int(np.argmin(boost_valid_curve)) + 1
 def boosted_proba(
     model: GradientBoostingClassifier, features: np.ndarray, rounds: int
 ) -> np.ndarray:
-    stages = staged_positive_proba(model, features)
-    return stages[rounds - 1]
+    """Stop at the validation-selected round without evaluating later trees."""
+    return next(
+        proba[:, 1]
+        for i, proba in enumerate(model.staged_predict_proba(features), start=1)
+        if i == rounds
+    )
 
 
 p_boost = {name: boosted_proba(boost, X_tree[name], best_rounds) for name in PARTS}
-boost_threshold, boost_policy = fit_policy("Gradient boosting", p_boost)
+boost_threshold = choose_threshold(saving_curve(valid, p_boost["valid"]))
 
 rounds_axis = np.arange(1, len(boost_valid_curve) + 1)
 fig, ax = plt.subplots()
@@ -695,7 +697,7 @@ ada = AdaBoostClassifier(n_estimators=100, max_depth=1, learning_rate=1.0).fit(
     X_ada, y_ada
 )
 p_ada = {name: ada.predict_proba(X_tree[name])[:, pos_index] for name in PARTS}
-ada_threshold, ada_policy = fit_policy("AdaBoost", p_ada)
+ada_threshold = choose_threshold(saving_curve(valid, p_ada["valid"]))
 
 ada_acc_curve = []
 for stage_labels in ada.staged_predict(X_tree["valid"]):
@@ -866,20 +868,26 @@ auc_interval = bootstrap_metric(
     n_resamples=300,
     random_state=0,
 )
-saving_interval = bootstrap_metric(
-    mean_saving,
-    test["min_fare"].to_numpy(),
-    np.column_stack([test["future_min_fare"].to_numpy(), wait_test[headline]]),
-    groups=trip_id,
-    n_resamples=300,
-    random_state=0,
-)
+# Compare all fixed rules using the same trip-level bootstrap draws.
+saving_by_rule = {
+    name: bootstrap_metric(
+        mean_saving,
+        test["min_fare"].to_numpy(),
+        np.column_stack([test["future_min_fare"].to_numpy(), wait]),
+        groups=trip_id,
+        n_resamples=300,
+        random_state=0,
+    )
+    for name, wait in wait_test.items()
+}
+saving_interval = saving_by_rule[headline]
 print(f"Test ROC AUC ({headline}): {auc_interval}")
 print(f"Test mean saving ({headline}): {saving_interval}")
 
 # %% [markdown]
 # **Classification:** test ROC AUC improves from 0.762 (logistic) to 0.789
-# (gradient boosting). Log-loss and Brier score follow the same ordering.
+# (gradient boosting). Boosting also improves on logistic regression in both
+# log-loss and Brier score.
 #
 # **Dollars:** no model beats "always book now" on the test month. Logistic
 # regression loses \$0.10 per trip; the random forest loses \$0.16 (95%
@@ -919,12 +927,12 @@ plt.show()
 print("Importances rank features within this fit; they do not prove causation.")
 
 # %% [markdown]
-# ROC curves confirm the ranking gain: gradient boosting and the random forest
-# dominate logistic regression across false-positive rates. Impurity-based
-# importances put `days_to_departure` first (about 43% of the total), then
-# recent fare moves and price level features. That matches section 3, but
-# importances are **not causal**; they describe which splits the forest found
-# useful in one summer of listings.
+# Boosting and the forest have larger areas under the ROC curve than
+# logistic regression. A traveler with a specific tolerance for false
+# alarms would still need to compare the curves at that point. Roughly
+# 43% of the forest's impurity decrease comes from `days_to_departure`.
+# This describes how often and how effectively the forest splits on that
+# feature. It cannot establish the cause of a fare increase.
 
 # %% [markdown]
 # ### 7.2 Calibration
@@ -991,11 +999,11 @@ for bucket in lead_bucket.cat.categories:
 pd.DataFrame(subgroup_rows).set_index("lead time")
 
 # %% [markdown]
-# Within lead-time buckets, forest AUC stays near 0.60 to 0.69, below the
-# 0.780 measured overall, because much of the global ranking is "near versus
-# far" rather than fine separation at fixed lead time. Dollar outcomes are
-# mixed: small gains close to departure, a large loss (-\$0.47 per trip) for
-# 22–35 day trips where the forest tells many travelers to wait.
+# Within the four lead-time groups the forest scores 0.605 to 0.690 ROC
+# AUC, below its overall 0.780. Some of the separation comes from comparing
+# near and distant departures. The rule saves 11 cents per search at 8–14
+# days and loses 47 cents at 22–35 days. Those are subgroup estimates,
+# so a new rule based on them would need testing on a later period.
 
 # %% [markdown]
 # ## 8. Limits and failure modes
@@ -1071,33 +1079,6 @@ period_table
 # (0.591) even though August fares rose more often, so OOB is not a safe
 # substitute for a chronological validation month.
 
-# %% [markdown]
-# ## 9. What this lets the user decide
-#
-# **Question:** should I book now or wait seven days, and can trees or
-# ensembles answer that better than logistic regression?
-#
-# **What the results support.**
-#
-# - Tree models **do rank** September trips better than logistic regression
-#   (test ROC AUC up to 0.789 for gradient boosting versus 0.762).
-# - Ensembles capture lead-time steps and interaction effects the linear model
-#   must smooth over; `days_to_departure` dominates forest importances.
-# - **Book now** remains the safest dollar rule: every learned threshold policy
-#   loses money on the test month, from -\$0.10 (logistic) to -\$0.84 (single
-#   tree). "Always wait" still costs -\$21.50 per trip.
-#
-# **What they do not support.**
-#
-# - Treating predicted probabilities as calibrated frequencies, especially for
-#   AdaBoost vote scores.
-# - Expecting better classification to pay for itself without re-tuning when
-#   the share of rising fares drifts after training.
-#
-# **What to try next.** Notebook 05 tests a neural network on the same rows.
-# Combining an ensemble ranker with a weekly intercept update (notebook 03,
-# section 8.2) is another path not evaluated here.
-
 # %%
 NOTEBOOK = "04_fare_rise_trees_ensembles"
 
@@ -1108,6 +1089,7 @@ def record(
     threshold: float | None,
     policy_row: pd.Series,
 ) -> dict[str, object]:
+    interval = saving_by_rule.get(policy_row.name)
     return {
         "model": model,
         "notebook": NOTEBOOK,
@@ -1120,6 +1102,8 @@ def record(
         "mean_price_paid": float(policy_row["mean_price_paid"]),
         "mean_saving_vs_book_now": float(policy_row["mean_saving_vs_book_now"]),
         "share_waiting": float(policy_row["share_waiting"]),
+        "saving_ci_low": None if interval is None else interval.low,
+        "saving_ci_high": None if interval is None else interval.high,
     }
 
 
@@ -1164,7 +1148,25 @@ records = [
     ),
 ]
 path = save_records("04_wait_models", records)
-elapsed = time.perf_counter() - RUN_START
 print(f"Wrote {path.name}")
-print(f"Notebook code elapsed (excluding build overhead): {elapsed:.1f} s")
 pd.DataFrame(records).drop(columns="notebook")
+
+# %% [markdown]
+# ## 9. Do the ensembles help decide when to book?
+#
+# **Gradient boosting ranks the searches best** among these models. Its
+# September ROC AUC is 0.789, compared with 0.762 for logistic regression
+# and 0.761 for a single tree. It also has the lowest log loss. Even the
+# forest, with a strong overall ranking, underestimates the September
+# rise rate by 10.7 percentage points.
+#
+# Buying immediately costs less on average than every fitted rule in
+# this sample. The extra cost ranges from 10 cents per search for logistic
+# regression to 84 cents for the single tree. The forest loses 16 cents
+# with a 95% interval for savings from −34 to +2 cents. That interval
+# includes zero. The single tree's interval lies entirely below zero.
+#
+# A better ranking alone gives little reason to delay a purchase. These
+# comparisons use the same September listings and require a price seven
+# days later, so they cannot tell us the cost of a sold-out flight.
+# Notebook 05 tests a neural network under the same conditions.

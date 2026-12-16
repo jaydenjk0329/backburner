@@ -128,8 +128,8 @@ pd.set_option("display.float_format", "{:,.3f}".format)
 # **Who is missing.** A row needs a fare seven days later and fares one and
 # seven days earlier. Trips within seven days of departure, trips first
 # listed less than a week ago, and searches in the last week of collection
-# are therefore absent. The rows that remain are trips that stayed listed
-# for at least two weeks.
+# are therefore absent. The trip has to appear on each of the four
+# required dates. A listing on every intervening day is not required.
 
 # %%
 # The loader builds the labels, applies the split rule (explained in section
@@ -416,7 +416,10 @@ by_month
 #
 # **Roles.** Training rows fit the preprocessing statistics and the model.
 # Validation rows choose `alpha` and the decision threshold. Test rows are
-# used once, in section 7.
+# scored with those choices frozen in section 7. Section 8 uses September
+# outcomes for retrospective diagnostics only. A trip can recur across
+# periods, so this estimates performance on future searches, including
+# familiar trips. We resample whole trips to keep their searches together.
 #
 # **Preprocessing**, fitted on training rows only:
 #
@@ -928,14 +931,19 @@ auc_interval = bootstrap_metric(
     n_resamples=300,
     random_state=0,
 )
-saving_interval = bootstrap_metric(
-    mean_saving,
-    test["min_fare"].to_numpy(),
-    np.column_stack([test["future_min_fare"].to_numpy(), model_wait]),
-    groups=trip_id,
-    n_resamples=300,
-    random_state=0,
-)
+# Compare all fixed rules using the same trip-level bootstrap draws.
+saving_by_rule = {
+    name: bootstrap_metric(
+        mean_saving,
+        test["min_fare"].to_numpy(),
+        np.column_stack([test["future_min_fare"].to_numpy(), wait]),
+        groups=trip_id,
+        n_resamples=300,
+        random_state=0,
+    )
+    for name, wait in wait_test.items()
+}
+saving_interval = saving_by_rule["Logistic regression"]
 print(f"Test ROC AUC:                        {auc_interval}")
 print(f"Test mean saving vs book now (USD):  {saving_interval}")
 
@@ -1396,7 +1404,10 @@ pd.DataFrame(
 # Knowing nothing but the test month's own base rate would already give a
 # log-loss of 0.682, against 0.711 for the training base rate.
 #
-# ### 8.3 The threshold that was best in August is not the best in September
+# ### 8.3 What did changing months cost the threshold rule?
+#
+# A September optimum requires hindsight. It cannot set a usable
+# threshold and does not replace the August choice in any reported model.
 
 # %%
 # The validation curve chose the threshold. The test curve is drawn here
@@ -1472,49 +1483,6 @@ print(
 # - *One summer, one seller.* All fares are Expedia listings from April to
 #   October 2022, between 16 large US airports.
 
-# %% [markdown]
-# ## 9. What this lets the user decide
-#
-# **The question was:** will the cheapest fare for my trip be higher in
-# seven days, and should I therefore book now or wait?
-#
-# **What the results support.**
-#
-# - Logistic regression ranks trips by their chance of a rise clearly better
-#   than chance on a later month (test ROC AUC 0.762, 95% interval 0.754 to
-#   0.769), and improves log-loss and the Brier score over a constant
-#   prediction. Most of that ranking is lead time: closer to departure,
-#   fares rise more often.
-# - "Always wait" is a bad rule in this data. It cost \$21.50 per trip on
-#   the test month.
-# - The advice the evidence supports for this traveler is the simple one:
-#   **book now.** A wait rule built on the model saved \$0.70 per trip on the
-#   validation month and lost \$0.10 per trip on the test month (95% interval
-#   -\$0.27 to +\$0.09). It did not beat "always book now".
-#
-# **What they do not support.**
-#
-# - Using the model's probabilities at face value. They ran 7.5 percentage
-#   points low in the test month, because the share of rising fares moved
-#   from 45.5% in training to 57.6%.
-# - Any claim about savings from waiting. A good classification score did
-#   not become money, because the trips the model told to wait rose and fell
-#   about equally often and by about the same amount.
-# - Conclusions beyond one-way fares between 16 US airports in the summer of
-#   2022, for trips at least eight days out that stayed listed.
-#
-# **What to try next.**
-#
-# - Notebook 04 (trees and ensembles) and notebook 05 (a neural network) can
-#   represent the staircase in lead time and the V-shape in recent fare
-#   changes that a linear log-odds model cannot. They use the same rows and
-#   the same scoring, so their dollar outcome is directly comparable with
-#   the \$0.10 loss here.
-# - Predict the expected change in dollars instead of the chance of a rise,
-#   so the decision can weigh the size of the move.
-# - Re-estimate the intercept each week from the latest searches with known
-#   outcomes, to follow the base rate.
-
 # %%
 # Save the headline test numbers for the project-level comparison. The same
 # keys are written by notebooks 04 and 05.
@@ -1528,6 +1496,7 @@ def record(
     policy_row: pd.Series,
 ) -> dict[str, object]:
     """One flat result row; None marks a field that does not apply."""
+    interval = saving_by_rule.get(policy_row.name)
     return {
         "model": model,
         "notebook": NOTEBOOK,
@@ -1540,6 +1509,8 @@ def record(
         "mean_price_paid": float(policy_row["mean_price_paid"]),
         "mean_saving_vs_book_now": float(policy_row["mean_saving_vs_book_now"]),
         "share_waiting": float(policy_row["share_waiting"]),
+        "saving_ci_low": None if interval is None else interval.low,
+        "saving_ci_high": None if interval is None else interval.high,
     }
 
 
@@ -1562,3 +1533,27 @@ records = [
 path = save_records("03_wait_models", records)
 print(f"Wrote {path.name}")
 pd.DataFrame(records).drop(columns="notebook")
+
+# %% [markdown]
+# ## 9. Can a rise probability help a traveler decide when to book?
+#
+# **It helps identify trips at risk of a rise.** The September ROC AUC
+# is 0.762 (95% interval 0.754–0.769), and the logistic model improves on
+# a constant forecast in log loss and Brier score. It still predicts a
+# mean rise probability of 50.1% when 57.6% of fares actually rose.
+#
+# **The booking rule fails to show a reliable saving.** Waiting a week on
+# every search cost an extra 21.50 dollars per search on average. The
+# threshold chosen in August saved 70 cents per search that month and
+# lost 10 cents in September. The September interval for mean savings
+# runs from a loss of 27 cents to a gain of 9 cents.
+#
+# Of the 3,681 searches the rule flagged for waiting, 44.7% had no price
+# change. Fares fell for 27.1% and rose for 28.2%, with similar average
+# amounts in each direction. A traveler would need evidence about the
+# size of those changes before entrusting a purchase to this rule.
+#
+# The comparison covers trips with a later listing and at least eight
+# days to departure in one season. Notebooks 04 and 05 test whether
+# trees and a neural network can capture the nonlinear effects of lead
+# time and recent price movements on the same searches.

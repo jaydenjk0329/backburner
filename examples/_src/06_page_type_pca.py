@@ -53,7 +53,7 @@ import pandas as pd
 from IPython.display import display
 
 # Everything model-related comes from this project's own package (src/backburner).
-from backburner.datasets import load_website_pages
+from backburner.datasets import load_website_pages, split_website_pages, website_hosts
 from backburner.decomposition import PCA
 from backburner.linear_models import LogisticRegression
 from backburner.metrics import (
@@ -62,7 +62,6 @@ from backburner.metrics import (
     confusion_matrix,
     f1_score,
 )
-from backburner.model_selection import train_test_split
 from backburner.neighbors import KNeighborsClassifier
 from backburner.plotting import CATEGORICAL, model_color, role_color, use_style
 from backburner.preprocessing import StandardScaler, TfidfVectorizer
@@ -81,7 +80,7 @@ SEED = 0  # every random choice in this notebook derives from this
 # ([Kaggle](https://www.kaggle.com/datasets/hetulmehta/website-classification),
 # CC0 public domain). `data/README.md` documents how the table was built.
 #
-# **What one row is.** One website: its URL, the text scraped from its front
+# **What one row is.** One page with its URL, text scraped from that
 # page (already lower-cased and stripped of punctuation by the dataset
 # author), and a category assigned by the author.
 #
@@ -99,15 +98,15 @@ SEED = 0  # every random choice in this notebook derives from this
 #
 # **Limits of this table** (they bound every conclusion below):
 #
-# - 1,359 sites is small, and one category has only 16.
+# - 1,359 pages is small, and one category has only 16.
 # - The author chose and labeled the sites. No sampling frame is documented,
 #   so the table is not a random sample of the web or of anyone's tabs.
-# - Each site has exactly one label, although a real page can be both
+# - Each page has exactly one label, although a real page can be both
 #   "News" and "Sports".
 
 # %%
 pages = load_website_pages()
-print(f"{len(pages):,} sites, {pages['category'].nunique()} categories")
+print(f"{len(pages):,} pages, {pages['category'].nunique()} categories")
 pages.head(3)
 
 # %% [markdown]
@@ -119,29 +118,30 @@ pages.head(3)
 # for the final test, with every category represented in each part.
 
 # %%
-# Two stratified cuts: first set aside 20% as the test set, then take a
-# quarter of the remaining 80% (20% of the total) as the validation set.
-labels = pages["category"].to_numpy()
-all_rows = np.arange(len(pages))
-rest_rows, test_rows = train_test_split(
-    all_rows, test_size=0.20, stratify=labels, random_state=SEED
-)
-train_rows, valid_rows = train_test_split(
-    rest_rows, test_size=0.25, stratify=labels[rest_rows], random_state=SEED
-)
-
-train, valid, test = (
-    pages.iloc[train_rows],
-    pages.iloc[valid_rows],
-    pages.iloc[test_rows],
-)
+# Assign whole hosts to one partition, including repeated URLs.
+hosts = website_hosts(pages)
+parts = split_website_pages(pages, test_seed=SEED, validation_seed=SEED)
+train, valid, test = parts.train, parts.valid, parts.test
 y_train, y_valid, y_test = (
     part["category"].to_numpy() for part in (train, valid, test)
 )
-assert (
-    not set(train_rows) & set(valid_rows)
-    and not set(train_rows) & set(test_rows)
-    and not set(valid_rows) & set(test_rows)
+train_hosts, valid_hosts, test_hosts = (
+    website_hosts(part) for part in (train, valid, test)
+)
+assert set(train_hosts).isdisjoint(valid_hosts)
+assert set(test_hosts).isdisjoint(set(train_hosts) | set(valid_hosts))
+print(parts.description)
+print(
+    "Unique hosts:",
+    hosts.nunique(),
+    "Mixed-label hosts:",
+    int((pages.groupby(hosts)["category"].nunique() > 1).sum()),
+)
+print(
+    "Train / validation / test hosts:",
+    train_hosts.nunique(),
+    valid_hosts.nunique(),
+    test_hosts.nunique(),
 )
 
 split_counts = pd.DataFrame(
@@ -154,7 +154,7 @@ split_counts.loc["TOTAL"] = split_counts.sum()
 split_counts
 
 # %% [markdown]
-# ### 3.1 How many training sites does each category have?
+# ### 3.1 How many training pages does each category have?
 
 # %%
 train_counts = train["category"].value_counts().sort_values()
@@ -163,7 +163,7 @@ fig, ax = plt.subplots(figsize=(7, 4.4))
 ax.barh(train_counts.index, train_counts.to_numpy(), color=role_color("train"))
 for position, count in enumerate(train_counts.to_numpy()):
     ax.text(count + 0.8, position, str(count), va="center", fontsize=8)
-ax.set(xlabel="Training sites", ylabel="Category", title="Training sites per category")
+ax.set(xlabel="Training pages", ylabel="Category", title="Training pages per category")
 plt.show()
 
 print(
@@ -171,11 +171,10 @@ print(
 )
 
 # %% [markdown]
-# Fourteen categories have between 47 and 68 training sites each, so no
-# category dominates: the largest, Education, is 8.3% of the training set.
-# The exception is **Forums with 10 training sites** (16 in the whole table).
-# Accuracy would barely notice if a model never predicted Forums, which is
-# why macro-F1 is reported beside it from section 6 on.
+# Education is the largest class, with 70 of 815 training pages (8.6%).
+# Fourteen classes have at least 47 examples each. **Forums has only 10.**
+# A model could miss every forum and lose little accuracy, so we also
+# report macro-F1, which weights each category equally.
 
 # %% [markdown]
 # ### 3.2 How much text does a page have?
@@ -187,7 +186,7 @@ fig, ax = plt.subplots()
 ax.hist(train_words, bins=np.arange(0, 625, 25), color=role_color("train"))
 ax.set(
     xlabel="Words kept per page (truncated at 600)",
-    ylabel="Training sites",
+    ylabel="Training pages",
     title="Page length in the training set",
 )
 plt.show()
@@ -202,18 +201,11 @@ print(f"Training pages with fewer than 20 words: {(train_words < 20).sum()}")
 train.loc[train_words < 20, ["url", "text", "category"]].head(6)
 
 # %% [markdown]
-# The tallest bar, about 350 pages, sits at the 600-word cap: those pages
-# were longer and were cut. The rest are spread fairly evenly below it; a
-# quarter of the training pages have 198 words or fewer and 5% have 30 or
-# fewer. 22 training pages have fewer than 20 words, and the examples show
-# what they are: a "coming soon" placeholder, a server error message, a
-# two-word landing page. Such pages give a text model almost nothing to work
-# with. Section 7.2 checks whether short pages are misfiled more often, and
-# section 8.1 shows a failure they cause.
-#
-# The histogram describes the text that survived the dataset author's
-# cleaning and this project's truncation. It does not show how much text the
-# live sites have.
+# The median training page has 461 words. A quarter have at most 200,
+# and 21 contain fewer than 20. Several short extracts include little
+# more than navigation text or a redirect. At the other end, the spike
+# at 600 words is the processing limit. It hides the original lengths
+# of the longest pages. Section 7.2 checks how mistakes vary with length.
 
 # %% [markdown]
 # ### 3.3 Do categories use different words?
@@ -251,15 +243,14 @@ for category in ["Travel", "E-Commerce", "News", "Forums"]:
 pd.DataFrame(rows).set_index("category")
 
 # %% [markdown]
-# Each category has words that most of its pages share and other pages
-# mostly lack: "hotel", "travel" and "book" for Travel; "shop", "shipping"
-# and "cart" for E-Commerce; "forum", "discussion" and "post" for Forums. A
-# bag-of-words representation should therefore carry a usable signal.
+# The words separate some categories quite clearly. “Travel” appears
+# on 80% of Travel pages and “shop” on 72% of E-Commerce pages. The
+# Forums examples share words such as “discussion” and “user”, yet
+# each occurs in only five training examples. A single new page would
+# move either percentage substantially.
 #
-# Two cautions. The News words include "trump", "coronavirus" and "vaccine":
-# they mark *when* the pages were scraped as much as what a news site is, so
-# a model trained on them would age. And the Forums row rests on 10 pages,
-# where 60% means 6 pages.
+# The News vocabulary includes “coronavirus” and “trump”. A classifier
+# that relies on the events in this sample could age quickly.
 
 # %% [markdown]
 # ## 4. Method
@@ -371,12 +362,15 @@ pd.DataFrame(rows).set_index("category")
 # %% [markdown]
 # ## 5. Preprocessing and splits
 #
-# **Split rule.** Sites are split at random, **stratified by category**:
-# 60% train, 20% validation, 20% test. Stratifying matters because the
-# smallest category has 16 sites; an unstratified split could leave it with
-# no test site at all. Each row is a different website, so there are no
-# repeated entities that a random split could leak across (unlike the
-# repeated itineraries of notebook 01).
+# **Split rule.** The 1,359 pages include 1,318 distinct hostnames after
+# lowercasing and stripping `www.`. We set aside 20% of hosts for testing,
+# then 25% of the remainder for validation. Training gets the other 60%.
+# Splitting rows would allow pages from the same site in both sets.
+#
+# Stratification uses the most common label on each host (alphabetically
+# first in a tie). Six hosts span multiple categories. Each page retains
+# its own target. This balances rare labels approximately while keeping
+# hosts together. Other subdomains can still share content or templates.
 #
 # **Roles.** Training rows fit the vocabulary, the idf weights, PCA, the
 # scaler and the classifiers. Validation rows choose the number of
@@ -486,17 +480,12 @@ for k in (1, 2, 10, 30, 100, 300):
     print(f"first {k:>3} components explain {cumulative[k - 1]:.1%} of the variance")
 
 # %% [markdown]
-# **The variance is spread very thinly.** The first component explains 1.5%
-# of the variance and the first two together 2.9%. It takes 150 components
-# to reach 50%, 379 to reach 80% and 615 to reach 95%. There is no "elbow"
-# after which the remaining components are negligible: the bars on the left
-# decline slowly and steadily.
-#
-# This is typical of sparse text and unlike the textbook picture in which
-# two or three components summarize a table. With 2,000 mostly-zero columns,
-# each word contributes a little variance of its own and no single direction
-# gathers much of it. Whether a classifier needs most of that variance is a
-# separate question, which sections 6.3 and 6.4 answer.
+# **Two dimensions lose most of the variation.** The first component
+# explains 1.5% and the first two together explain 2.8%. Even 100
+# components capture only 39.6%. Many words each account for a small
+# amount of variation. A two-dimensional scatter plot will leave out
+# much of that structure. Whether the missing variation matters for
+# predicting categories is a separate question for sections 6.3 and 6.4.
 
 # %% [markdown]
 # **Reference check (scikit-learn).** The cell below is the only use of
@@ -525,15 +514,14 @@ print(
 )
 
 # %% [markdown]
-# The package's explained variances match scikit-learn's to within 6e-17 and
-# the directions coincide (|cosine| = 1 to eight decimals). In this run all
-# 50 signs agree as well. That agreement is a coincidence of two similar
-# sign conventions and nothing depends on it: a flipped sign would describe
-# the same component.
+# The explained variances agree to numerical precision, and the smallest
+# absolute cosine between corresponding directions rounds to 1. A sign
+# flip would reflect the coordinates without changing any distance or
+# reconstruction. The absolute cosine makes the comparison independent
+# of how each implementation chooses the signs.
 #
-# **What do the first components mean?** Each component is a list of 2,000
-# word weights. The words with the largest positive and negative weights
-# show which pages the component pulls apart.
+# **What do the first components mean?** Examine the words with the
+# largest positive and negative weights in each component.
 
 # %%
 component_rows = []
@@ -551,17 +539,12 @@ for j in range(5):
 pd.DataFrame(component_rows).set_index("component")
 
 # %% [markdown]
-# The leading components read as contrasts between kinds of site. Component
-# 1 has cooking words ("recipe", "food", "chicken") at one end and
-# institutional words ("information", "research", "government") at the
-# other. Component 2 sets sports words ("league", "football", "cricket")
-# against commercial and software words ("product", "service", "software").
-# Component 4 sets recipes and video against hotels and travel.
-#
-# PCA was never shown the categories. It found these contrasts because
-# groups of words rise and fall together across pages. As section 4.2 said,
-# which end is "positive" carries no meaning. A component is also not a
-# category: component 5 mixes "chat", "hotel" and "health" at one end.
+# The first axis separates institutional words such as “research” and
+# “government” from terms including “recipe” and “shop”. The second
+# separates “chat”, “room” and “download” from “news” and “football”.
+# Component four puts “hotel” and “travel” at the opposite end from
+# “photography” and “game”. PCA has found patterns of words occurring
+# together without seeing the categories.
 #
 # **What does a 2-D view show?**
 
@@ -589,20 +572,11 @@ ax.legend(loc="center left", bbox_to_anchor=(1.01, 0.5), fontsize=8, title="Cate
 plt.show()
 
 # %% [markdown]
-# Two categories stand out. Food pages stretch to the right along component
-# 1 and Sports pages reach upward along component 2, with News pages to the
-# upper left. These are the categories whose words dominated those two
-# components in the table above. The other twelve categories overlap in one
-# clump around the origin.
-#
-# **What this view can show:** the categories that the two strongest
-# directions of variation happen to separate. **What it cannot show:**
-# whether the remaining categories are separable. The plot uses 2.9% of the
-# variance, so two pages that sit on top of each other here may be far apart
-# along the other 811 components. Overlap in this picture is not evidence
-# that a classifier will confuse two categories, and section 6.3 shows that
-# a classifier restricted to these two coordinates does poorly while one
-# given 20 or more does well.
+# Some pages with distinctive vocabularies extend away from the dense
+# center. Many labels overlap there. The plot retains 2.8% of the
+# training variance, so two nearby points can still be far apart in
+# other directions. We can test the cost of throwing away directions
+# by projecting the pages back to the original vocabulary.
 #
 # **Does the reconstruction error match the discarded variance?**
 
@@ -685,20 +659,16 @@ print(
 )
 
 # %% [markdown]
-# **The identity holds.** For every $k$ in the table the measured training
-# reconstruction error equals the sum of the discarded eigenvalues to the
-# six decimals shown. This is a check on the implementation: the code's
-# `explained_variance_`, `transform` and `components_` are consistent with
-# one another and with the mathematics of section 4.2.
+# **The identity holds on the training pages.** For each $k$, measured
+# reconstruction error and the sum of discarded eigenvalues agree to
+# six decimal places. This checks that `explained_variance_`,
+# `transform` and `components_` describe the same projection.
 #
-# **The identity is a statement about the training pages only.** The plot
-# shows the two curves starting together and then separating. With all 813
-# components the training pages are rebuilt exactly (error 0.0000), because
-# 813 centered pages span at most 813 directions. Validation pages are not:
-# their error is still 0.4154 per page, a large part of the roughly 0.94
-# total. The later components describe word combinations specific to
-# individual training pages, which is a first hint that keeping every
-# component is not automatically better for new pages.
+# The 813 centered training pages span at most 812 independent
+# directions. Keeping the full basis reconstructs those training rows
+# to numerical precision. Validation error is still 0.4179 per page.
+# Some word combinations on unseen hosts fall outside that fitted
+# subspace, even when all available components are retained.
 
 # %% [markdown]
 # ### 6.2 Baselines
@@ -713,7 +683,7 @@ print(
 # Two metrics are used throughout. **Accuracy** is the share of pages filed
 # correctly. **Macro-F1** computes the F1 score (harmonic mean of precision
 # and recall) for each category separately and averages them with equal
-# weight, so the 16-site category counts as much as the 114-site one. A
+# weight, so the 16-page category counts as much as the 114-page one. A
 # model that ignores a small category can keep a high accuracy but not a
 # high macro-F1.
 
@@ -836,24 +806,15 @@ print(
 )
 
 # %% [markdown]
-# **Two components are far too few; about twenty are enough to match the
-# full matrix.** With 2 components the best validation macro-F1 is 0.384.
-# It rises to about 0.80 with 10 components and to 0.856 with 20 components
-# (k=10), which is level with the best result on all 2,000 TF-IDF columns
-# (0.851 at k=20). Twenty components hold well under 20% of the variance, so
-# most of the variance PCA discards is not needed to tell these categories
-# apart.
+# With two components the best validation macro-F1 is only 0.436.
+# At ten it reaches 0.801. The selected model uses **200 components
+# and five neighbors**, scoring 0.903. Five neighbors on the full
+# vocabulary score 0.907. Removing 90% of the columns barely changes
+# the best validation score.
 #
-# **Beyond twenty components the curve is flat and noisy.** From 20 to 300
-# components the best score in each row stays between 0.837 and 0.865 with
-# no trend, apart from one cell: 200 components with k=15 scores 0.894. The rule
-# selects it, so that is the configuration carried forward. It should be
-# read with suspicion, though. Its neighbors in the table (k=10 and k=20 at
-# 200 components) score 0.849 and 0.860, and with 272 validation pages a
-# difference of 0.03 to 0.04 is about ten pages. A single cell standing
-# above an otherwise flat surface is what picking the maximum of 63 noisy
-# numbers looks like. Section 7 tests whether the advantage survives on new
-# pages.
+# At 200 components, changing $k$ from five to three drops the score
+# to 0.864. Selecting a maximum over many combinations can favor a
+# lucky split. We will check the selected settings on unseen hosts.
 
 # %% [markdown]
 # ### 6.4 Multinomial logistic regression: choosing components and α
@@ -918,18 +879,14 @@ display(lr_grid.drop(columns="neg_alpha"))
 pd.set_option("display.float_format", "{:,.3f}".format)
 
 # %% [markdown]
-# Logistic regression is less sensitive to the settings than k-NN: with 30
-# or 100 components every α gives a validation macro-F1 between 0.847 and
-# 0.864, and the three fits on the full TF-IDF matrix are between 0.852 and
-# 0.855. Ten components are too few when the penalty is strong (0.788 at
-# α = 0.1). The rule picks 30 components with α = 0.01 (0.863) and, without
-# PCA, α = 0.0001 (0.855).
+# The highest validation macro-F1 for logistic regression is **0.885**
+# with 100 components and an L2 penalty of 0.1. With that same penalty,
+# ten components score 0.788. The full vocabulary scores 0.857 with each
+# of the two smaller penalties, so the tie rule selects 0.0001.
 #
-# None of the fits met the stopping tolerance within 300 gradient steps
-# (`converged` is False in every row), so these are models stopped early
-# on a fixed budget, not exact minimizers. The same budget is used for
-# validation and for the final fits, so the comparison is consistent, but a
-# longer run could shift the scores slightly.
+# None of these runs reached the stopping tolerance in 300 steps. The
+# comparison holds the optimization budget fixed. More steps could
+# change the ranking.
 
 # %% [markdown]
 # ### 6.5 Validation summary
@@ -955,18 +912,18 @@ validation_table = pd.DataFrame(validation_rows).T
 validation_table
 
 # %% [markdown]
-# All four models are far above the most-frequent-class baseline (accuracy
-# 0.085, macro-F1 0.010), and they are close to each other: validation
-# accuracy between 0.908 and 0.923. On validation, each PCA model scores at
-# least as well as its counterpart on the full TF-IDF matrix, and k-NN on
-# PCA leads on macro-F1 by 0.03. These numbers were used to choose the
-# settings, so they flatter the chosen models. The test set decides.
+# All four models beat the Education baseline (0.074 accuracy and 0.009
+# macro-F1). Their accuracies lie between 0.911 and 0.914, while the
+# best macro-F1 is 0.907 for k-NN on the full vocabulary. Among the two
+# PCA models, k-NN leads 0.903 to 0.885. We will use that selection for
+# the detailed error analysis.
 
 # %% [markdown]
 # ## 7. Evaluation on the test pages
 #
-# The choices are fixed. Each model is refitted on the training pages with
-# its chosen settings and scored **once** on the 272 test pages.
+# With preprocessing and hyperparameters fixed, score the four models
+# on 275 pages from the 264 test hosts. Every test page counts, including
+# the one with no terms in the training vocabulary.
 
 # %%
 knn_dims, knn_k = int(best_knn_pca["dims"]), int(best_knn_pca["k"])
@@ -1016,11 +973,10 @@ test_table.insert(0, "representation", pd.Series(representation))
 test_table
 
 # %% [markdown]
-# **Uncertainty.** 272 test pages is a small sample. The bootstrap below
-# resamples the test pages with replacement 1,000 times and recomputes each
-# metric, giving a 95% interval for how much the score would move with a
-# different draw of test pages. (Rows here are different websites, so pages
-# are resampled individually.)
+# **Uncertainty.** Resample whole test hosts with replacement 1,000 times.
+# Every page on a selected host travels with it. This keeps related pages
+# together and gives a 95% interval for a different draw from the same
+# collection. It cannot tell us how representative these sites are.
 
 
 # %%
@@ -1032,9 +988,21 @@ def macro_f1(y_true: np.ndarray, y_pred: np.ndarray) -> float:
 interval_rows = []
 for name, pred in test_pred.items():
     acc = bootstrap_metric(
-        accuracy_score, y_test, pred, n_resamples=1000, random_state=SEED
+        accuracy_score,
+        y_test,
+        pred,
+        groups=test_hosts.to_numpy(),
+        n_resamples=1000,
+        random_state=SEED,
     )
-    f1 = bootstrap_metric(macro_f1, y_test, pred, n_resamples=1000, random_state=SEED)
+    f1 = bootstrap_metric(
+        macro_f1,
+        y_test,
+        pred,
+        groups=test_hosts.to_numpy(),
+        n_resamples=1000,
+        random_state=SEED,
+    )
     interval_rows.append(
         {
             "model": name,
@@ -1077,52 +1045,38 @@ intervals
 
 # %%
 # Is the gap between the two representations larger than the noise? A paired
-# bootstrap resamples the same test pages for both models and looks at the
-# difference in accuracy.
-rng = np.random.default_rng(SEED)
-resample = rng.integers(0, len(y_test), size=(2000, len(y_test)))
+# bootstrap resamples the same test hosts for both representations.
 for with_pca, without_pca in [
     ("k-NN on PCA", "k-NN on TF-IDF"),
     ("Logistic regression on PCA", "Logistic regression on TF-IDF"),
     ("Logistic regression on PCA", "k-NN on PCA"),
 ]:
-    correct_a = (test_pred[with_pca] == y_test)[resample].mean(axis=1)
-    correct_b = (test_pred[without_pca] == y_test)[resample].mean(axis=1)
-    low, high = np.quantile(correct_a - correct_b, [0.025, 0.975])
-    observed = (test_pred[with_pca] == y_test).mean() - (
-        test_pred[without_pca] == y_test
-    ).mean()
-    print(
-        f"accuracy({with_pca}) - accuracy({without_pca}) = {observed:+.3f}  (95% interval {low:+.3f} to {high:+.3f})"
+    paired = np.column_stack([test_pred[with_pca], test_pred[without_pca]])
+    gap = bootstrap_metric(
+        lambda truth, predictions: float(
+            np.mean(truth == predictions[:, 0]) - np.mean(truth == predictions[:, 1])
+        ),
+        y_test,
+        paired,
+        groups=test_hosts.to_numpy(),
+        n_resamples=2000,
+        random_state=SEED,
     )
+    print(f"accuracy({with_pca}) - accuracy({without_pca}) = {gap}")
 
 # %% [markdown]
-# **All four models file about nine test pages in ten correctly.** Test
-# accuracy is 0.893 to 0.912 and macro-F1 is 0.838 to 0.856, against 0.085
-# and 0.010 for always answering "Education". Macro-F1 is about five points
-# below accuracy for every model; section 7.1 shows where that gap comes
-# from.
+# **How much does compression cost?** The four classifiers reach
+# 87.6–90.2% accuracy and 0.822–0.876 macro-F1. Always predicting
+# Education gives 8.7% and 0.011. The validation leader on macro-F1
+# was k-NN on the original vocabulary. On test pages the highest
+# macro-F1 comes from logistic regression on 100 components.
 #
-# **The models cannot be ranked.** The 95% bootstrap intervals are about
-# 0.07 wide for accuracy and 0.10 wide for macro-F1, and they overlap almost
-# completely. The paired comparisons say the same thing directly: each
-# difference in accuracy is 0.018, which is five test pages, and every
-# interval includes zero. That width is the honest resolution of a 272-page
-# test set: it can tell a 0.90 model from a 0.80 model, and it cannot tell
-# 0.91 from 0.89.
-#
-# **The validation ranking did not carry over.** On validation, k-NN on 200
-# components led on macro-F1 by 0.03 and both PCA models were ahead of their
-# no-PCA counterparts. On test, k-NN on PCA (0.856) and logistic regression
-# on plain TF-IDF (0.855) are level, and for logistic regression the PCA
-# version is the lower of the two (0.838 against 0.855). The 0.894 cell
-# flagged in section 6.3 came down to 0.856, in line with its neighbors.
-#
-# **What PCA bought and cost.** It did not measurably change accuracy in
-# either direction. What it bought is compression: logistic regression on
-# 30 numbers per page, holding 20.5% of the variance, is within two points
-# of logistic regression on 2,000. If the only goal were the best
-# classifier, the simple baseline without PCA does as well.
+# For k-NN the observed accuracy change from PCA is zero, with a 95%
+# paired interval of −2.6 to +2.6 percentage points. For logistic
+# regression it is +0.7 points (−0.7 to +2.2). Neither interval
+# establishes a benefit. They also leave room for modest losses.
+# The practical gain here is representing a page with 100 or 200
+# coordinates during classification, after fitting the projection.
 
 # %% [markdown]
 # ### 7.1 Which categories are filed correctly?
@@ -1198,27 +1152,15 @@ fig.colorbar(image, ax=ax, shrink=0.75, label="Share of the true category's page
 plt.show()
 
 # %% [markdown]
-# - **Forums is never predicted.** None of the 3 Forums test pages is
-#   found, and no test page at all is labeled Forums. With 10 training pages
-#   among 813, a Forums page almost never has a majority of Forums pages
-#   among its 15 nearest neighbors. This one category contributes an F1 of
-#   zero to the macro average, which accounts for most of the gap between
-#   accuracy (0.912) and macro-F1 (0.856).
-# - **News absorbs other categories.** 23 pages are predicted as News and 16
-#   of them are News (precision 0.696). The other seven come from six
-#   different categories, which fits a category whose pages talk about
-#   everything.
-# - **Business/Corporate is missed most among the large categories:** 17 of
-#   22 found (recall 0.773), with the misses going to Computers and
-#   Technology, E-Commerce, Education and Games. Its precision is 1.000, so
-#   the label is trustworthy when given and is given too rarely.
-# - **Categories with a distinctive vocabulary are close to perfect:** Law
-#   and Government (17 of 17, nothing else filed there), Travel (21 of 21)
-#   and Photography (17 of 17).
+# The PCA-based neighbor classifier identifies all 21 Travel pages,
+# all 18 Food pages and all 20 Sports pages. It misses **all three
+# Forums pages**, and the one page labeled Forums by the model belongs
+# to another category. One additional correct prediction would raise
+# Forums recall by a third. The small sample makes that rate imprecise.
 #
-# Each row has about 20 test pages, so a single page moves a recall by
-# about five points. The ordering of the middle rows should not be read
-# closely.
+# Business/Corporate recall is also low (14 of 22). That matters even
+# with more training examples. A vendor's description of a software
+# product can resemble both a business page and a technology article.
 
 # %% [markdown]
 # ### 7.2 Does page length matter?
@@ -1254,16 +1196,11 @@ for band in length_band.categories:
 pd.DataFrame(length_rows).set_index("page length")
 
 # %% [markdown]
-# Pages with little text are misfiled more often. Of the 14 test pages
-# with at most 50 words, each model gets 11 right (0.786). Accuracy is
-# highest for pages of 201 to 599 words (0.939 to 0.956). In the 51-to-200
-# band logistic regression on 30 components (0.766) falls below the other
-# two (0.851 and 0.872), and that band holds four of the five test pages by
-# which it trails logistic regression on TF-IDF overall.
-#
-# The groups are small (14 and 47 pages), so these are indications. The
-# direction matches section 3.2: a page with a dozen words gives the model
-# little to go on.
+# The three models are right on only 71–75% of the 28 shortest pages,
+# versus 94–97% of the 108 pages at the 600-word cap. All three show
+# higher accuracy with more text across these four groups. This is an
+# association. Short pages can differ in category, language or how
+# successfully the original scraper retrieved their content.
 
 # %% [markdown]
 # ## 8. Limits and failure modes
@@ -1328,34 +1265,21 @@ print(
 hub_table
 
 # %% [markdown]
-# **Two empty training pages are enough to break nearest-neighbor
-# classification.** With them left in, k-NN at k=1 is right on 12.5% of
-# validation pages instead of 86.4%, and at k=3 on 18.0% instead of 89.3%.
-# For 93.8% of validation pages the single nearest "neighbor" is one of the
-# two empty pages, so nearly everything is filed under their categories,
-# Photography and Streaming Services.
+# **Two empty training vectors have a large effect.** With them included,
+# one-neighbor accuracy falls from 85.9% to 13.0%. At three neighbors
+# it falls from 88.1% to 17.5%. The empty examples carry Food and
+# Photography labels but contain no category evidence.
 #
-# **Why.** Every TF-IDF row has length 1, so its distance to the all-zero
-# vector is exactly 1. Two real pages with cosine similarity $c$ are
-# $\sqrt{2 - 2c}$ apart, which is more than 1 whenever $c < 0.5$. In a
-# 2,000-word space most pairs of pages share few words: the histogram shows
-# that 93.4% of validation pages are farther than 1 from their nearest real
-# training page. An empty page is therefore "closer" to almost every page
-# than any genuine neighbor is. A point that is near everything is called a
-# hub, and it is a known hazard of nearest-neighbor methods in high
-# dimensions.
+# For a unit-length page, the distance to zero is 1. Two unit vectors
+# with cosine similarity $c$ have distance $\sqrt{2-2c}$, which exceeds
+# 1 when $c<0.5$. For 93.3% of validation pages even the closest
+# nonempty training example is farther than 1. That makes a zero
+# vector an unusually frequent nearest neighbor.
 #
-# **How far the damage reaches.** With distance-weighted votes the two hubs
-# dominate small neighborhoods. From k=10 the genuine neighbors outvote
-# them and the two columns are within a point or two of each other (at k=15
-# the version with the empty pages is the higher one, 0.912 against 0.897,
-# a difference of four pages). The failure is severe only for small k, but
-# nothing in a validation score at k=20 would have revealed it.
-#
-# **What was done about it.** Section 5 removes all-zero rows from the
-# training set. That rule looks only at training features, never at labels
-# or at validation or test pages. One validation page is itself empty; it
-# stays in and is counted like any other.
+# At $k=20$ the accuracy gap is below one percentage point. Looking
+# only there would miss the failure at small $k$. Section 5 removes
+# empty **training** rows using features alone. An empty test page
+# still counts in the reported score.
 
 # %% [markdown]
 # ### 8.2 Which categories does the model mix up?
@@ -1395,79 +1319,67 @@ pd.DataFrame(
 ).head(8)
 
 # %% [markdown]
-# 24 of the 272 test pages are misfiled, and no single confusion
-# dominates: the largest off-diagonal cells hold two pages each
-# (Business/Corporate filed as Computers and Technology, Education filed as
-# News). The three Forums pages go to three different categories.
+# The PCA neighbor model misses 34 of 275 pages. Its most common pair
+# of errors runs both ways. Four technology pages are filed under
+# Business/Corporate and three business pages under Computers and
+# Technology. Two Forums pages go to Travel and one to News.
 #
-# The examples show two different kinds of error. Some are category
-# boundaries that a person might also dispute: a cricket blog labeled News
-# and filed under Sports, an online role-playing community labeled Games
-# and filed under Social Networking. Others are failures of the method:
-# `stackoverflow.com`, a Forums page, is filed under Streaming Services,
-# and `pinterest.com`, with 9 words of text that include "recipe", is filed
-# under Food. The first kind reflects the one-label-per-site design of the
-# data; the second reflects too little training data for a category and
-# too little text on a page.
+# The short Games example contains only eight words, mostly about
+# browser frames. The calculator example has 237 words but mentions
+# software prominently. The first case lacks evidence. The second
+# shows how a plausible description of a page can cross the boundary
+# between Education and Computers and Technology.
 
 # %% [markdown]
 # ### 8.3 How much do the numbers depend on the split?
 #
-# The whole pipeline (split, TF-IDF, PCA, both PCA models with the settings
-# chosen above) is repeated for five different split seeds. Seed 0 is the
-# split used everywhere else. The settings are **not** re-tuned per seed, so
-# this measures sensitivity to which pages land in the test set and the
-# training set, not the full variability of the procedure.
+# Fix all 264 test hosts throughout. Repartition the remaining 1,054
+# hosts five times, refitting vocabulary, PCA and classifiers with fixed
+# hyperparameters. Seed 0 reproduces the development split. This measures
+# sensitivity to the choice of validation hosts.
 
 
 # %%
 def run_split(seed: int) -> dict[str, float]:
-    """Repeat split, TF-IDF, PCA and the two chosen PCA models for one seed."""
-    rest, test_part = train_test_split(
-        all_rows, test_size=0.20, stratify=labels, random_state=seed
-    )
-    train_part, _ = train_test_split(
-        rest, test_size=0.25, stratify=labels[rest], random_state=seed
-    )
+    """Refit the two PCA models on one split of the development sites."""
+    split = split_website_pages(pages, test_seed=SEED, validation_seed=seed)
+    assert split.test.index.equals(test.index)
+    assert set(website_hosts(split.train)).isdisjoint(website_hosts(split.valid))
     vec = TfidfVectorizer(
         stop_words="english", min_df=3, max_features=2000, sublinear_tf=True
     )
-    features_train = vec.fit_transform(pages["text"].iloc[train_part].tolist()).astype(
-        np.float64
-    )
-    features_test = vec.transform(pages["text"].iloc[test_part].tolist()).astype(
-        np.float64
-    )
+    features_train = vec.fit_transform(split.train["text"].tolist()).astype(np.float64)
+    features_check = vec.transform(split.valid["text"].tolist()).astype(np.float64)
     keep = features_train.any(axis=1)
-    features_train, target_train, target_test = (
+    features_train, target_train, target_check = (
         features_train[keep],
-        labels[train_part][keep],
-        labels[test_part],
+        split.train["category"].to_numpy()[keep],
+        split.valid["category"].to_numpy(),
     )
     projector = PCA(n_components=max(knn_dims, lr_dims)).fit(features_train)
-    scores_train, scores_test = (
+    scores_train, scores_check = (
         projector.transform(features_train),
-        projector.transform(features_test),
+        projector.transform(features_check),
     )
     knn_pred = (
         KNeighborsClassifier(n_neighbors=knn_k, weights="distance")
         .fit(scores_train[:, :knn_dims], target_train)
-        .predict(scores_test[:, :knn_dims])
+        .predict(scores_check[:, :knn_dims])
     )
     scale = StandardScaler().fit(scores_train[:, :lr_dims])
     lr_pred = (
         LogisticRegression(alpha=lr_alpha, learning_rate=0.5, max_iter=LR_STEPS)
         .fit(scale.transform(scores_train[:, :lr_dims]), target_train)
-        .predict(scale.transform(scores_test[:, :lr_dims]))
+        .predict(scale.transform(scores_check[:, :lr_dims]))
     )
-    forums = target_test == "Forums"
+    forums = target_check == "Forums"
     return {
         "seed": seed,
-        "k-NN accuracy": accuracy_score(target_test, knn_pred),
-        "k-NN macro-F1": f1_score(target_test, knn_pred, average="macro"),
-        "LR accuracy": accuracy_score(target_test, lr_pred),
-        "LR macro-F1": f1_score(target_test, lr_pred, average="macro"),
-        "Forums test pages": int(forums.sum()),
+        "k-NN accuracy": accuracy_score(target_check, knn_pred),
+        "k-NN macro-F1": f1_score(target_check, knn_pred, average="macro"),
+        "LR accuracy": accuracy_score(target_check, lr_pred),
+        "LR macro-F1": f1_score(target_check, lr_pred, average="macro"),
+        "Forums validation pages": int(forums.sum()),
         "Forums found by LR": int((lr_pred[forums] == "Forums").sum()),
     }
 
@@ -1509,9 +1421,9 @@ ax.plot(
 ax.set_xticks(seed_table.index)
 ax.set(
     xlabel="Split seed",
-    ylabel="Test score",
+    ylabel="Validation score",
     ylim=(0, 1),
-    title="Test scores across five random splits",
+    title="Five splits of the development sites",
 )
 ax.legend(loc="lower right", fontsize=8)
 plt.show()
@@ -1520,27 +1432,16 @@ display(seed_table)
 spread
 
 # %% [markdown]
-# **The split moves the scores by about as much as the models differ.**
-# Across five splits k-NN accuracy ranges from 0.864 to 0.912 and logistic
-# regression from 0.882 to 0.919; macro-F1 ranges from 0.812 to 0.878 and
-# from 0.838 to 0.877. Which model is ahead changes with the seed: k-NN has
-# the higher accuracy on seeds 0 and 2, logistic regression on seeds 1, 3
-# and 4. The split used in this notebook (seed 0) is the top of k-NN's
-# range and near the bottom of logistic regression's, so section 7 alone
-# would have suggested an ordering that the other splits do not support.
-#
-# The spread across splits, about 0.04 to 0.07 from lowest to highest, is
-# of the same order as the bootstrap intervals of section 7. Both say that
-# these four models are indistinguishable at this sample size.
-#
-# **Forums stays a failure on every split.** Logistic regression finds 0 or
-# 1 of the 3 Forums test pages each time. The problem is the 10 training
-# pages, not an unlucky draw.
+# Across five development splits, k-NN macro-F1 ranges from 0.810 to
+# 0.903 and logistic regression from 0.847 to 0.885. Despite 90.8%
+# mean accuracy, logistic regression recognizes at most one of the
+# three Forums pages on any validation split. Overall accuracy hides
+# that persistent failure.
 
 # %% [markdown]
 # ### 8.4 Other limits
 #
-# - **One label per site.** A page can be news about sport. The data
+# - **One label per page.** A page can be news about sport. The data
 #   force one answer, and some "errors" in section 8.2 are disagreements
 #   with that single label.
 # - **No sampling frame.** The sites were picked by the dataset author. The
@@ -1549,50 +1450,19 @@ spread
 #   logged-in pages, documents, search results and other kinds of page that
 #   the 15 categories do not cover at all.
 # - **Front-page text only, cleaned and truncated.** The model sees the
-#   first 600 cleaned words of one page per site.
+#   first 600 cleaned words per page. A hostname can have several pages.
 # - **The vocabulary dates the model.** Section 3.3 showed News recognized
-#   partly through "trump", "coronavirus" and "vaccine". The table has no
+#   partly through "trump" and "coronavirus". The table has no
 #   dates, so this notebook cannot measure how fast such a model decays.
 # - **PCA is fitted without labels.** It kept directions of large variance,
-#   and section 7 showed that this neither helped nor hurt here. On another
+#   and section 7 showed that its accuracy effect is uncertain. On another
 #   problem the discriminating directions could be low-variance ones that
 #   PCA discards first.
 # - **Logistic regression was stopped on a fixed budget** of 300 steps
 #   before meeting its tolerance (section 6.4).
 
-# %% [markdown]
-# ## 9. What this lets the user decide
-#
-# **What the result supports.** From the text of a site's front page, the
-# package's models put about nine pages in ten into the right one of 15
-# site categories (test accuracy 0.893 to 0.912, 272 pages, 95% intervals
-# roughly 0.85 to 0.95). For sorting tabs into piles, that is a usable
-# first pass for the well-populated categories with distinctive words, such
-# as Travel, Law and Government, Photography and Food.
-#
-# **What it does not support.**
-#
-# - **It does not find forums.** With 16 examples in the data, Forums pages
-#   are not recognized on any split tried. A sorter built on this model
-#   would scatter them among other piles.
-# - **It does not rank the four models.** Their differences are within the
-#   noise of the test set and reverse between splits.
-# - **It does not show that PCA improves classification.** PCA compressed
-#   2,000 columns into 30 to 200 with no measurable loss, and a classifier
-#   on the uncompressed features did equally well.
-# - **It says nothing about urgency.** These categories describe the kind
-#   of site. They are not a measure of how urgent a page is for a person: a
-#   travel page can be idle browsing or a booking that expires tonight, and
-#   the category is the same. No public dataset labels that, so nothing
-#   here, or anywhere in this project, claims to predict it.
-#
-# **What to try next.** More Forums examples would do more than any change
-# of model. Short pages could be flagged as "not enough text to sort"
-# instead of forced into a pile. Notebook 07 drops the labels altogether
-# and asks which saved items belong together.
-
 # %%
-# Headline test results, read by the README table and the last notebook.
+# Save the frozen test results for the offline report.
 records = [
     {
         "model": name,
@@ -1606,3 +1476,23 @@ records = [
 ]
 print(save_records("06_page_models", records).name)
 pd.DataFrame(records)
+
+# %% [markdown]
+# ## 9. Can a classifier decide where to file a saved page?
+#
+# A first pass at sorting saved pages by category is feasible. The
+# classifiers file about nine in ten pages correctly on previously
+# unseen hosts. Logistic regression on 100 components gets 248 of
+# 275 right while using 5% of the original feature dimension. Its
+# 95% accuracy interval spans about 87–94%.
+#
+# A reader should still check short pages and underrepresented types
+# such as Forums. A useful next experiment would collect more examples
+# of those types and measure how often a model can defer uncertain
+# cases for review. The paired intervals also leave open whether PCA
+# improves accuracy. Its measured advantage here is compression.
+#
+# These labels describe content. A travel page might represent idle
+# browsing or a reservation about to expire. Judging urgency needs
+# additional information from the reader. Notebook 07 asks a related
+# question about grouping saved items without category labels.
