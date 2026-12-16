@@ -21,6 +21,7 @@ with a trusted reference, but nothing here imports scikit-learn.
 from __future__ import annotations
 
 import inspect
+from copy import deepcopy
 from typing import Any, Self
 
 import numpy as np
@@ -76,6 +77,9 @@ class BaseEstimator:
     def set_params(self, **params: Any) -> Self:
         """Update configuration values in place.
 
+        All names are checked before any value is changed. Fit the estimator
+        again to learn state for the updated configuration.
+
         Parameters
         ----------
         **params : Any
@@ -92,18 +96,27 @@ class BaseEstimator:
             If a key is not a configuration parameter of this estimator.
         """
         valid = self._param_names()
-        for name, value in params.items():
+        for name in params:
             if name not in valid:
                 raise ValueError(
                     f"Invalid parameter {name!r} for {type(self).__name__}. "
                     f"Valid parameters are: {valid}."
                 )
+        for name, value in params.items():
             setattr(self, name, value)
         return self
 
     def clone(self) -> Self:
-        """Return a new, unfitted estimator with the same configuration."""
-        return type(self)(**self.get_params())
+        """Copy the configuration into an independent, unfitted estimator.
+
+        Returns
+        -------
+        Self
+            A new instance with no learned attributes. Mutable parameters,
+            including a NumPy random generator at its current state, are
+            copied so that fitting the clone leaves the original unchanged.
+        """
+        return type(self)(**deepcopy(self.get_params()))
 
     def __repr__(self) -> str:
         params = ", ".join(f"{k}={v!r}" for k, v in self.get_params().items())

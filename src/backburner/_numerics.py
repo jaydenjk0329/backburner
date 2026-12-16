@@ -102,6 +102,22 @@ def squared_distances(
     Use the fast inner-product expansion for well-separated points. For
     close pairs roundoff can swamp the result, so form differences directly.
     Bound the size of the temporary arrays even for many duplicate rows.
+
+    Parameters
+    ----------
+    X : ndarray of shape (n_samples, n_features)
+        Query observations.
+    Y : ndarray of shape (n_references, n_features)
+        Reference observations.
+    x_sq : ndarray of shape (n_samples,), optional
+        Cached squared norms of the rows of `X`.
+    y_sq : ndarray of shape (n_references,), optional
+        Cached squared norms of the rows of `Y`.
+
+    Returns
+    -------
+    ndarray of shape (n_samples, n_references)
+        Entry `(i, j)` is the squared distance between `X[i]` and `Y[j]`.
     """
     if x_sq is None:
         x_sq = np.einsum("ij,ij->i", X, X)
