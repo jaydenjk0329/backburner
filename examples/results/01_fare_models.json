@@ -18,7 +18,7 @@
     "r2": -0.042158224784371034
   },
   {
-    "model": "Baseline: yesterday's trip median",
+    "model": "Baseline: the previous trip median",
     "notebook": "01",
     "features": "market",
     "n_test": 15000,

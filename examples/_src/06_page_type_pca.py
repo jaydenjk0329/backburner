@@ -1413,61 +1413,60 @@ pd.DataFrame(
 # %% [markdown]
 # ### 8.3 How much do the numbers depend on the split?
 #
-# The whole pipeline (split, TF-IDF, PCA, both PCA models with the settings
-# chosen above) is repeated for five different split seeds. Seed 0 is the
-# split used everywhere else. The settings are **not** re-tuned per seed, so
-# this measures sensitivity to which pages land in the test set and the
-# training set, not the full variability of the procedure.
+# Hold the original 272 test sites out throughout. Repartition only the
+# 1,087 development sites five times, fitting the vocabulary, PCA and both
+# classifiers from scratch each time. Keep the hyperparameters fixed.
+# Seed 0 reproduces the original development split. Scores on these reused
+# sites describe sensitivity to the split, not independent test performance.
 
 
 # %%
 def run_split(seed: int) -> dict[str, float]:
-    """Repeat split, TF-IDF, PCA and the two chosen PCA models for one seed."""
-    rest, test_part = train_test_split(
-        all_rows, test_size=0.20, stratify=labels, random_state=seed
+    """Refit the two PCA models on one split of the development sites."""
+    train_part, check_part = train_test_split(
+        rest_rows, test_size=0.25, stratify=labels[rest_rows], random_state=seed
     )
-    train_part, _ = train_test_split(
-        rest, test_size=0.25, stratify=labels[rest], random_state=seed
-    )
+    assert not np.intersect1d(train_part, test_rows).size
+    assert not np.intersect1d(check_part, test_rows).size
     vec = TfidfVectorizer(
         stop_words="english", min_df=3, max_features=2000, sublinear_tf=True
     )
     features_train = vec.fit_transform(pages["text"].iloc[train_part].tolist()).astype(
         np.float64
     )
-    features_test = vec.transform(pages["text"].iloc[test_part].tolist()).astype(
+    features_check = vec.transform(pages["text"].iloc[check_part].tolist()).astype(
         np.float64
     )
     keep = features_train.any(axis=1)
-    features_train, target_train, target_test = (
+    features_train, target_train, target_check = (
         features_train[keep],
         labels[train_part][keep],
-        labels[test_part],
+        labels[check_part],
     )
     projector = PCA(n_components=max(knn_dims, lr_dims)).fit(features_train)
-    scores_train, scores_test = (
+    scores_train, scores_check = (
         projector.transform(features_train),
-        projector.transform(features_test),
+        projector.transform(features_check),
     )
     knn_pred = (
         KNeighborsClassifier(n_neighbors=knn_k, weights="distance")
         .fit(scores_train[:, :knn_dims], target_train)
-        .predict(scores_test[:, :knn_dims])
+        .predict(scores_check[:, :knn_dims])
     )
     scale = StandardScaler().fit(scores_train[:, :lr_dims])
     lr_pred = (
         LogisticRegression(alpha=lr_alpha, learning_rate=0.5, max_iter=LR_STEPS)
         .fit(scale.transform(scores_train[:, :lr_dims]), target_train)
-        .predict(scale.transform(scores_test[:, :lr_dims]))
+        .predict(scale.transform(scores_check[:, :lr_dims]))
     )
-    forums = target_test == "Forums"
+    forums = target_check == "Forums"
     return {
         "seed": seed,
-        "k-NN accuracy": accuracy_score(target_test, knn_pred),
-        "k-NN macro-F1": f1_score(target_test, knn_pred, average="macro"),
-        "LR accuracy": accuracy_score(target_test, lr_pred),
-        "LR macro-F1": f1_score(target_test, lr_pred, average="macro"),
-        "Forums test pages": int(forums.sum()),
+        "k-NN accuracy": accuracy_score(target_check, knn_pred),
+        "k-NN macro-F1": f1_score(target_check, knn_pred, average="macro"),
+        "LR accuracy": accuracy_score(target_check, lr_pred),
+        "LR macro-F1": f1_score(target_check, lr_pred, average="macro"),
+        "Forums validation pages": int(forums.sum()),
         "Forums found by LR": int((lr_pred[forums] == "Forums").sum()),
     }
 
@@ -1509,9 +1508,9 @@ ax.plot(
 ax.set_xticks(seed_table.index)
 ax.set(
     xlabel="Split seed",
-    ylabel="Test score",
+    ylabel="Validation score",
     ylim=(0, 1),
-    title="Test scores across five random splits",
+    title="Five splits of the development sites",
 )
 ax.legend(loc="lower right", fontsize=8)
 plt.show()
@@ -1520,22 +1519,10 @@ display(seed_table)
 spread
 
 # %% [markdown]
-# **The split moves the scores by about as much as the models differ.**
-# Across five splits k-NN accuracy ranges from 0.864 to 0.912 and logistic
-# regression from 0.882 to 0.919; macro-F1 ranges from 0.812 to 0.878 and
-# from 0.838 to 0.877. Which model is ahead changes with the seed: k-NN has
-# the higher accuracy on seeds 0 and 2, logistic regression on seeds 1, 3
-# and 4. The split used in this notebook (seed 0) is the top of k-NN's
-# range and near the bottom of logistic regression's, so section 7 alone
-# would have suggested an ordering that the other splits do not support.
-#
-# The spread across splits, about 0.04 to 0.07 from lowest to highest, is
-# of the same order as the bootstrap intervals of section 7. Both say that
-# these four models are indistinguishable at this sample size.
-#
-# **Forums stays a failure on every split.** Logistic regression finds 0 or
-# 1 of the 3 Forums test pages each time. The problem is the 10 training
-# pages, not an unlucky draw.
+# Across five development splits, k-NN macro-F1 ranges from 0.804 to
+# 0.894 and logistic regression from 0.814 to 0.885. Despite 90% mean
+# accuracy, logistic regression identifies at most one of three Forums
+# pages on any split. Overall accuracy hides this persistent failure.
 
 # %% [markdown]
 # ### 8.4 Other limits
@@ -1572,9 +1559,9 @@ spread
 #
 # **What it does not support.**
 #
-# - **It does not find forums.** With 16 examples in the data, Forums pages
-#   are not recognized on any split tried. A sorter built on this model
-#   would scatter them among other piles.
+# - **Forums are unreliable.** The dataset includes just 16 examples.
+#   Misclassifying even one of the three held-out Forums pages changes
+#   recall for that category by a third.
 # - **It does not rank the four models.** Their differences are within the
 #   noise of the test set and reverse between splits.
 # - **It does not show that PCA improves classification.** PCA compressed

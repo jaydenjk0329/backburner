@@ -57,7 +57,6 @@ import pandas as pd
 from backburner.datasets import (
     WAIT_CATEGORICAL_FEATURES,
     WAIT_NUMERIC_FEATURES,
-    data_dir,
     load_wait_splits,
     load_website_pages,
 )
@@ -71,6 +70,8 @@ from backburner.metrics import accuracy_score, bootstrap_metric, roc_auc_score
 from backburner.model_selection import train_test_split
 from backburner.plotting import model_color, role_color, use_style
 from backburner.preprocessing import TabularPreprocessor, TfidfVectorizer
+from backburner.product import attention_share_at_top as share_at_top
+from backburner.product import soonest_departure_priority, waiting_cost
 from backburner.reporting import load_records, save_records
 
 use_style()
@@ -102,7 +103,7 @@ TOP_SHARE = 0.20  # "the student acts on the top 20% of the list"
 # is one website with its cleaned text and one of 15 type labels such as
 # "Travel" or "News". The labels describe what kind of site it is.
 #
-# **No personal data.** The backlog in this notebook is assembled from
+# **No private browsing history.** The backlog in this notebook is assembled from
 # held-out rows of these two public tables. It stands in for a real
 # browsing history, which this project does not have. Section 8 says what
 # that means for the conclusions.
@@ -115,11 +116,6 @@ print({name: len(part) for name, part in PARTS.items()})
 
 pages = load_website_pages()
 print(f"{len(pages):,} websites, {pages['category'].nunique()} types")
-
-
-def waiting_cost(frame: pd.DataFrame) -> np.ndarray:
-    """Dollars lost by waiting a week: later cheapest fare minus today's."""
-    return (frame["future_min_fare"] - frame["min_fare"]).to_numpy()
 
 
 # %% [markdown]
@@ -176,6 +172,11 @@ print(
 )
 
 # %% [markdown]
+# Mean waiting cost is +5.85 dollars but the median is zero. In hindsight,
+# the most expensive fifth accounts for 229% of the net cost. A share can
+# exceed 100% because fare drops elsewhere offset part of the increases.
+# When net cost is near zero, compare dollars per search as well.
+#
 # ### 3.2 Does lead time alone say which trips are costly to postpone?
 #
 # "Deal with the soonest departure first" needs no model. If the cost of
@@ -213,6 +214,10 @@ plt.show()
 by_lead
 
 # %% [markdown]
+# At 8–14 days to departure, waiting costs 25.74 dollars on average. At
+# 29–35 days it saves 4.21 dollars. Sorting by earliest departure is
+# therefore a strong baseline that requires only one field.
+#
 # ## 4. Method
 #
 # ### 4.1 Flights: a probability, a priority, and a curve
@@ -220,7 +225,7 @@ by_lead
 # **Model.** Logistic regression (notebook 03) estimates, for trip $i$ with
 # standardized features $x_i$,
 #
-# $$p_i = P(\text{fare rises within 7 days} \mid x_i) = \sigma(w^\top x_i + b),
+# $$p_i = P(\text{fare is higher exactly 7 days later} \mid x_i) = \sigma(w^\top x_i + b),
 # \qquad \sigma(z) = \frac{1}{1 + e^{-z}},$$
 #
 # with $w, b$ minimizing the mean log-loss plus an L2 penalty
@@ -292,10 +297,10 @@ assert set(pages["category"]) >= TIME_SENSITIVE_TYPES, (
 # same seed, so the test pages here are test pages there. The vocabulary and
 # the inverse document frequencies are learned from training pages only.
 #
-# The validation parts choose the page model's penalty. The flight model's
-# penalty, step size and decision threshold are taken from notebook 03,
-# where they were chosen on the same validation rows. The test parts are
-# used once, in section 7.
+# Validation chooses the page penalty and flight ranking. Notebook 03
+# supplies the flight model's training settings and the threshold chosen
+# on August data. We freeze these choices before the test evaluation in
+# section 7. Section 8 looks for failures in the same predictions.
 
 # %%
 # Flight features: identical preparation to notebook 03.
@@ -371,18 +376,10 @@ def flight_priorities(
 ) -> dict[str, np.ndarray]:
     """The three candidate rankings of section 4.1 (higher = act sooner)."""
     return {
-        "Soonest departure first": -frame["days_to_departure"].to_numpy(dtype=float),
+        "Soonest departure first": soonest_departure_priority(frame),
         "Rise probability": probability,
         "Dollars at risk": probability * frame["min_fare"].to_numpy(),
     }
-
-
-def share_at_top(
-    priority: np.ndarray, cost: np.ndarray, top: float = TOP_SHARE
-) -> float:
-    """Share of the total waiting cost held by the top `top` fraction of a ranking."""
-    _, share = attention_curve(priority, cost)
-    return float(share[int(round(top * len(cost)))])
 
 
 def mean_cost_at_top(
@@ -409,6 +406,11 @@ valid_ranking = pd.Series(
 chosen_ranking = valid_ranking.idxmax()
 print(f"Ranking chosen on validation: {chosen_ranking}")
 valid_ranking.to_frame()
+
+# %% [markdown]
+# In August, rise probability captures 58.6% of net waiting cost, narrowly
+# ahead of earliest departure at 57.6%. We carry the probability ranking
+# forward and measure the paired difference on September searches.
 
 # %% [markdown]
 # ### 6.2 Page-type model
@@ -531,7 +533,7 @@ ranking_table
 # Is the difference between the chosen ranking and the no-model ranking
 # larger than resampling noise? Bootstrap the paired difference over trips.
 baseline_name = "Soonest departure first"
-other_name = chosen_ranking if chosen_ranking != baseline_name else "Rise probability"
+other_name = "Rise probability"
 paired = np.column_stack([test_priorities[other_name], test_priorities[baseline_name]])
 difference = bootstrap_metric(
     lambda cost, scores: (
@@ -546,6 +548,11 @@ difference = bootstrap_metric(
 print(f"Top-20% share, '{other_name}' minus '{baseline_name}': {difference}")
 
 # %% [markdown]
+# The September difference is **+1.34 percentage points**. Its 95% paired
+# interval runs from about −0.4 to +2.7 points. Both orderings concentrate
+# cost compared with random selection, and either could lead in another
+# sample. Sorting by date remains a credible choice.
+#
 # ### 7.2 Flights: the act-or-wait rule in dollars
 #
 # The ranking says where to look first. The threshold rule of notebook 03
@@ -592,7 +599,20 @@ page_summary = pd.DataFrame(
 page_interval = bootstrap_metric(
     accuracy_score, y_page["test"], page_pred, n_resamples=500, random_state=SEED
 )
+bucket_predictions = {
+    page_summary.index[0]: np.full_like(
+        true_bucket, majority_type in TIME_SENSITIVE_TYPES
+    ),
+    page_summary.index[1]: pred_bucket,
+}
+bucket_intervals = {
+    name: bootstrap_metric(
+        accuracy_score, true_bucket, prediction, n_resamples=500, random_state=SEED
+    )
+    for name, prediction in bucket_predictions.items()
+}
 print(f"Test pages: {len(page_pred)}; type accuracy {page_interval}")
+print("Bucket agreement:", bucket_intervals[page_summary.index[1]])
 print(f"Pages the policy marks time-sensitive (by true type): {true_bucket.mean():.1%}")
 print(
     f"Time-sensitive pages the model sends to 'can wait': {np.mean(~pred_bucket[true_bucket]):.1%}; other pages it sends to 'act now': {np.mean(pred_bucket[~true_bucket]):.1%}"
@@ -642,10 +662,9 @@ print(
 # ### 7.4 One backlog, sorted
 #
 # A small mixed backlog drawn at random from the held-out rows, sorted the
-# way the product would show it. Flights come first because their priority
-# is in measured units; pages follow, time-sensitive types first. The last
-# column shows what actually happened and is, of course, not available when
-# the list is made.
+# way the product would show it. Flight probabilities and page categories
+# have different meanings, so we show the groups separately. The last
+# column shows outcomes that only became available after scoring.
 
 # %%
 demo_rng = np.random.default_rng(SEED)
@@ -658,7 +677,7 @@ flight_items = pd.DataFrame(
             f"Flight {row.startingAirport} to {row.destinationAirport}, departs in {int(row.days_to_departure)} days, from ${row.min_fare:,.0f}"
             for row in test.iloc[flight_pick].itertuples()
         ],
-        "advice": np.where(wait_advice[flight_pick], "can wait", "act now"),
+        "action": "review fare",
         "why": [
             f"P(fare rises in a week) = {p:.2f}" for p in p_rise["test"][flight_pick]
         ],
@@ -675,7 +694,7 @@ page_items = pd.DataFrame(
         "item": [
             "Page: " + url[:48] for url in page_parts["test"]["url"].iloc[page_pick]
         ],
-        "advice": np.where(pred_bucket[page_pick], "act now", "can wait"),
+        "action": np.where(pred_bucket[page_pick], "act now", "can wait"),
         "why": [
             f"looks like {kind} ({conf:.2f})"
             for kind, conf in zip(
@@ -813,59 +832,45 @@ records = [
         "n_test": len(page_pred),
         "metric": "bucket agreement",
         "value": float(row["bucket agreement (act now / can wait)"]),
-        "ci_low": None,
-        "ci_high": None,
+        "ci_low": bucket_intervals[name].low,
+        "ci_high": bucket_intervals[name].high,
     }
     for name, row in page_summary.iterrows()
 ]
+records.append(
+    {
+        "task": "flight ranking difference",
+        "model": f"{other_name} minus {baseline_name}",
+        "notebook": "08",
+        "n_test": len(test),
+        "metric": "paired difference in top-20% share",
+        "value": difference.estimate,
+        "ci_low": difference.low,
+        "ci_high": difference.high,
+    }
+)
 print("Saved:", save_records("08_backlog", records).name)
 
 # %% [markdown]
-# ### 8.3 Using your own saved pages (optional)
+# ### 8.3 Keeping a private backlog private
 #
-# The project has no personal browsing data, and none is needed to run it.
-# To try the page model on your own list, put a file named
-# `saved_pages.csv` with columns `title` and `text` in `data/local/` (that
-# folder is ignored by git, so nothing personal is committed). The cell below
-# does nothing when the file is absent.
-
-# %%
-local_file = data_dir() / "local" / "saved_pages.csv"
-if local_file.is_file():
-    local_pages = pd.read_csv(local_file)
-    local_X = vectorizer.transform(
-        local_pages["text"].fillna("").astype(str).tolist()
-    ).astype(np.float64)
-    local_pages["predicted type"] = page_model.predict(local_X)
-    local_pages["advice"] = np.where(
-        local_pages["predicted type"].isin(TIME_SENSITIVE_TYPES), "act now", "can wait"
-    )
-    print(local_pages[["title", "predicted type", "advice"]].to_string(index=False))
-else:
-    print("No data/local/saved_pages.csv found; skipping (this is the normal case).")
-
-# %% [markdown]
+# This notebook reads only the public tables. A saved notebook can reveal
+# titles, URLs and output from earlier runs even if its input CSV is ignored
+# by Git. Use a separate untracked notebook outside the repository for any
+# personal exports and check its outputs before sharing.
+#
 # ## 9. What this lets the user decide
 #
-# On the held-out flight searches, ranking by **rise probability** put about
-# **52%** of the measurable waiting cost into the top 20% of the list
-# (95% interval roughly 51% to 54%). That is well above a random 20% cut, and
-# it edges out the no-model rule "soonest departure first" (~51%). Ranking by
-# "dollars at risk" did **worse** (~43%): multiplying probability by today's
-# fare over-weights expensive trips that are not especially likely to rise.
-# Perfect foresight would capture ~80%, so the model ranking helps, but it
-# does not close most of the gap to an oracle.
+# On 15,000 September searches, the top fifth ranked by estimated rise
+# probability contained **52.3%** of net waiting cost. Earliest departure
+# captured **50.9%**, random selection would average 20%, and weighting
+# by current fare gave 43.5%. Perfect foresight would capture 80.2%.
+# The difference from sorting by date is too uncertain to claim an
+# improvement. The simpler ordering is a reasonable default.
 #
-# The same fare-rise probability, used as a book-now / wait threshold from
-# notebook 03, still does **not** beat "always book now" in average dollars
-# on the test period. So the honest product advice is split:
-#
-# - **If the student can only clear a few flight searches today**, sort by
-#   rise probability and start at the top. That is where most of the
-#   measurable cost of waiting sits.
-# - **If the question is whether to wait a week on a specific trip**, the
-#   learned rule has not earned the right to overrule "book now" on this
-#   data. Use the probability as context, not as a guarantee of savings.
+# Using the probability as a booking threshold loses about ten cents per
+# search on average versus booking immediately. These data support showing
+# an ordered list for review. They do not establish savings from waiting.
 #
 # For saved pages, predicting the type and applying a **stated**
 # time-sensitive policy reached about **97%** agreement with the same
@@ -881,9 +886,6 @@ else:
 # ranking share one probability. Clusters from notebook 07 can make a long
 # reading list scannable, but they do not tell the user what to open first.
 #
-# **What to try next.** Re-fit the ranking after a base-rate shift between
-# seasons; try a calibrated probability before multiplying by dollars; and
-# let the user edit the page-type policy while keeping the type model fixed.
-# Until those checks land, treat the backlog as a triage aid: act on the
-# top of the flight list first, book when unsure, and keep page urgency as
-# an explicit choice.
+# **What to try next.** Check both rankings in another season, assess
+# calibration before combining fare and probability, and let readers
+# specify their own definition of a time-sensitive page.

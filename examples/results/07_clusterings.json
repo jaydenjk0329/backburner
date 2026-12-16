@@ -6,7 +6,7 @@
     "n_points": 1238,
     "n_clusters": 25,
     "noise_share": null,
-    "silhouette": 0.6439400242714061,
+    "silhouette": 0.6439400242788749,
     "adjusted_rand_vs_story": 0.658547663065327,
     "homogeneity_vs_story": 0.7859773014766017,
     "completeness_vs_story": 0.812826251740537
@@ -18,7 +18,7 @@
     "n_points": 1238,
     "n_clusters": 31,
     "noise_share": 0.14054927302100162,
-    "silhouette": 0.6967107137725986,
+    "silhouette": 0.6967107137834551,
     "adjusted_rand_vs_story": 0.5554579696613836,
     "homogeneity_vs_story": 0.7532783264214472,
     "completeness_vs_story": 0.7724494952915282
@@ -30,7 +30,7 @@
     "n_points": 1177,
     "n_clusters": 20,
     "noise_share": null,
-    "silhouette": 0.6333271533519962,
+    "silhouette": 0.6333271533771949,
     "adjusted_rand_vs_story": 0.6195783268904088,
     "homogeneity_vs_story": 0.8039056947810498,
     "completeness_vs_story": 0.8255359680577701
@@ -42,7 +42,7 @@
     "n_points": 1177,
     "n_clusters": 28,
     "noise_share": 0.12999150382327954,
-    "silhouette": 0.663143893482127,
+    "silhouette": 0.6631438935192151,
     "adjusted_rand_vs_story": 0.468274799285053,
     "homogeneity_vs_story": 0.7621686235776467,
     "completeness_vs_story": 0.7394086014823801

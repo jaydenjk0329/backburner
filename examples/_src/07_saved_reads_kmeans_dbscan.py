@@ -76,11 +76,13 @@ SEED = 0  # every random choice in this notebook derives from this
 # %% [markdown]
 # ## 2. Data
 #
-# **Source.** The UCI "News Aggregator" dataset
-# ([Kaggle mirror](https://www.kaggle.com/datasets/uciml/news-aggregator-dataset),
-# CC0 public domain): headlines collected by a news aggregator between March
-# and August 2014. `scripts/build_text_tables.py` keeps a sample of 18,821
-# headlines from 286 stories; `data/README.md` documents the build.
+# **Source.** Fabio Gasparetti’s [News Aggregator](https://doi.org/10.24432/C5F61C)
+# (UCI Machine Learning Repository, 2017, CC BY 4.0) covers headlines from
+# March through August 2014. The [Kaggle mirror](https://www.kaggle.com/datasets/uciml/news-aggregator-dataset)
+# lists CC0 and has 422,419 rows. We credit the upstream collection and
+# document our changes under its CC BY 4.0 terms. `scripts/build_text_tables.py`
+# keeps 18,821 headlines from 286 stories. See `data/README.md` for the
+# sampling rule and consequences for the range of stories represented.
 #
 # **What one row is.** One published article, represented by its headline.
 #
@@ -1525,13 +1527,17 @@ sensitivity
 
 # %% [markdown]
 # The plot makes the sensitivity concrete. Below the knee (`eps` 0.010–0.031)
-# noise exceeds 18% and ARI stays under 0.51. At the knee **0.041**, ARI is
+# noise is at least 17% and ARI stays under 0.51. At the rounded grid
+# point **0.041**, ARI is
 # **0.560** with 14% noise. **`eps = 0.061` (1.5× the knee)** pushes ARI to a
 # grid high of **0.593** but the largest cluster then holds headlines from
 # **five** stories and 10% of the sample. Above 0.082, ARI falls again as
 # one blob absorbs dozens of stories (28 in the largest cluster at 0.122).
 # No single `eps` maximizes internal and reference scores together; the knee
-# rule is a documented choice, not the peak of this table.
+# rule was fixed before the reference labels were used. The grid rounds
+# distances to three decimals. Using the full-precision knee in the main
+# comparison gives 0.555 instead of 0.560 because some neighbors are
+# close enough to cross this boundary.
 
 # %% [markdown]
 # ### 8.3 Short headlines and disagreement between the methods

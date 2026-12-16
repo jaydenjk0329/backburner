@@ -128,8 +128,8 @@ pd.set_option("display.float_format", "{:,.3f}".format)
 # **Who is missing.** A row needs a fare seven days later and fares one and
 # seven days earlier. Trips within seven days of departure, trips first
 # listed less than a week ago, and searches in the last week of collection
-# are therefore absent. The rows that remain are trips that stayed listed
-# for at least two weeks.
+# are therefore absent. The trip has to appear on each of the four
+# required dates. A listing on every intervening day is not required.
 
 # %%
 # The loader builds the labels, applies the split rule (explained in section
@@ -416,7 +416,10 @@ by_month
 #
 # **Roles.** Training rows fit the preprocessing statistics and the model.
 # Validation rows choose `alpha` and the decision threshold. Test rows are
-# used once, in section 7.
+# scored with those choices frozen in section 7. Section 8 uses September
+# outcomes for retrospective diagnostics only. A trip can recur across
+# periods, so this estimates performance on future searches, including
+# familiar trips. We resample whole trips to keep their searches together.
 #
 # **Preprocessing**, fitted on training rows only:
 #
@@ -1396,7 +1399,10 @@ pd.DataFrame(
 # Knowing nothing but the test month's own base rate would already give a
 # log-loss of 0.682, against 0.711 for the training base rate.
 #
-# ### 8.3 The threshold that was best in August is not the best in September
+# ### 8.3 What did changing months cost the threshold rule?
+#
+# A September optimum requires hindsight. It cannot set a usable
+# threshold and does not replace the August choice in any reported model.
 
 # %%
 # The validation curve chose the threshold. The test curve is drawn here

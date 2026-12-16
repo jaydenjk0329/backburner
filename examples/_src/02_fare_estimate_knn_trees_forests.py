@@ -26,7 +26,7 @@
 # ## 1. The question
 #
 # Notebook 01 showed that a **straight line in the features** explains a lot
-# of the fare once yesterday's trip median is included. The same student is
+# of the fare once the previous trip median is included. The same student is
 # still on the search page. They now want to know whether **models that can
 # bend**—local averaging, splits, and ensembles of trees—price tickets more
 # accurately than that line.
@@ -42,12 +42,11 @@
 # - **What this notebook does not answer:** whether the fare will rise.
 #   That is notebook 03. It also does not claim that a better $R^2$ on
 #   logged fares automatically beats the user's mental model of "what this
-#   trip cost yesterday."
+#   trip cost on the last search."
 
 # %%
 # %matplotlib inline
 # Standard scientific stack for tables and plots.
-import time
 from itertools import islice
 
 import matplotlib.pyplot as plt
@@ -78,17 +77,27 @@ from backburner.trees import DecisionTreeRegressor
 
 use_style()  # one shared look for every notebook in the project
 pd.set_option("display.float_format", "{:,.3f}".format)
-notebook_start = time.perf_counter()
 
 # %% [markdown]
 # ## 2. Data
 #
-# **Source, row definition, sample, target, features and exclusions** are the
-# same as notebook 01: the Dillon Wong Flight Prices export (CC BY 4.0), one
-# row per ticket per search day, the `00` itinerary prefix sample, target
-# `totalFare` in US dollars, ticket features from the search page plus
-# `market_median_fare` and `market_min_fare` from an earlier search day,
-# with `baseFare` dropped so the model cannot read the pre-tax answer.
+# Dillon Wong's [Flight Prices](https://www.kaggle.com/datasets/dilwong/flightprices)
+# (CC BY 4.0) records one-way offers on Expedia between 16 US airports in
+# 2022. Each row is one itinerary on one search date. We retain identifiers
+# starting with `00` and predict the listed `totalFare` in US dollars,
+# including taxes. `baseFare` would reveal most of that target and is excluded.
+#
+# | Inputs | What they measure |
+# | --- | --- |
+# | `startingAirport`, `destinationAirport`, `first_airline` | Route and carrier operating the first segment |
+# | `days_to_departure`, `departure_hour`, `is_weekend_flight` | Lead time, local departure hour and a Saturday or Sunday departure |
+# | `distance_miles`, `duration_minutes`, `n_segments` | Length, travel time and number of legs |
+# | `seatsRemaining`, `is_basic_economy` | Reported availability and the basic economy flag |
+# | `market_median_fare`, `market_min_fare` | Median and cheapest offers for the same route and departure on the most recent earlier search day, at most seven days ago |
+#
+# The market history requirement excludes newly listed trips. The prices
+# are offers from one seller, so a low error here says little about fares
+# actually paid or options outside this market.
 #
 # This notebook adds no new columns. It reuses `load_fare_splits()` so every
 # row, split boundary and subsample matches notebook 01 exactly.
@@ -111,7 +120,7 @@ train.head(3)
 #
 # Notebook 01 already showed a nonlinear lead-time curve overall. Here the
 # question is whether **nonstop and connecting tickets follow the same curve**,
-# whether **yesterday's trip median** is enough context, and whether **many
+# whether **the previous trip median** is enough context, and whether **many
 # near-duplicate rows** will help or hurt memory-based and tree models.
 #
 # ### 3.1 Is the lead-time effect the same for every kind of ticket?
@@ -163,7 +172,7 @@ train.assign(shape=shape, lead=lead_band).pivot_table(
 # ### 3.2 Where does the trip's recent price level stop being enough?
 
 # %%
-# Ratio of a ticket's fare to yesterday's median for the same trip, by fare
+# Ratio of a ticket's fare to the previous median for the same trip, by fare
 # class and number of flights. A ratio of 1 means "priced like the typical
 # ticket for this trip".
 ratio = train["totalFare"] / train["market_median_fare"]
@@ -203,7 +212,7 @@ for flights, color in [
     )
 ax.axvline(1.0, color="black", linewidth=0.8, linestyle=":")
 ax.set(
-    xlabel="Ticket fare / yesterday's median fare for the same trip",
+    xlabel="Ticket fare / the previous median fare for the same trip",
     ylabel="Density",
     title="How far tickets sit from their trip's price level",
 )
@@ -216,7 +225,7 @@ plt.show()
 # tails out to about 1.5–2.0 on the 90th percentile. **Basic economy** sits
 # systematically below the trip median (median ratio about 0.75–0.80). The
 # histograms show the same story: mass near 1.0 for mainstream fares, plus a
-# long right tail of premiums. Yesterday's median is therefore a strong but
+# long right tail of premiums. The previous median is therefore a strong but
 # incomplete summary—exactly the gap linear regression left, and exactly the
 # kind of bend tree models can add **after** conditioning on
 # `log_market_median_fare`.
@@ -302,7 +311,9 @@ print(
 #
 # **Split rule and roles** match notebook 01: train on flights through July
 # 2022, validate on August, test on September onward; itinerary rows stay
-# together; preprocessing is fit on train only.
+# together. Preprocessing is fitted on training rows. Search dates can
+# overlap across departure months. We also evaluate the frozen models on
+# the subset of searches made after August in section 7.4.
 #
 # Three preprocessor **families** share the same categories and log market
 # fares, but differ where the geometry of each model requires it:
@@ -417,18 +428,18 @@ def predict_route_median(frame: pd.DataFrame) -> np.ndarray:
 
 
 # Notebook 01's final model, refit here so it is scored on identical rows:
-# ordinary least squares (alpha = 0) on log fare, ticket + market features.
-linear = LinearRegression().fit(X[MAIN, "linear"]["train"], log_y_train)
+# the ridge penalty selected in August, with the same log target and features.
+linear = LinearRegression(alpha=0.001).fit(X[MAIN, "linear"]["train"], log_y_train)
 
 valid_pred = {
     "Baseline: route median": predict_route_median(valid),
-    "Baseline: yesterday's trip median": valid["market_median_fare"].to_numpy(),
+    "Baseline: the previous trip median": valid["market_median_fare"].to_numpy(),
     "Linear regression": dollars(linear, X[MAIN, "linear"]["valid"]),
 }
 pd.DataFrame({name: score(y["valid"], pred) for name, pred in valid_pred.items()}).T
 
 # %% [markdown]
-# On August flights, **yesterday's trip median** reaches 83 dollars MAE,
+# On August flights, **the previous trip median** reaches 83 dollars MAE,
 # already beating the route median (121 dollars). **Linear regression** on
 # log fare with market features improves to 73.6 dollars. That line is the
 # bar any nonlinear model must clear on validation before we trust a gain on
@@ -528,11 +539,12 @@ print(
 valid_pred["KNN"] = dollars(knn, X_knn["valid"])
 
 # %% [markdown]
-# On 2,000 validation tickets and 1,000 training tickets (subsampled for
-# speed), **distance-weighted** KNN with **k = 30** minimizes validation MAE
-# (about 80.3 dollars). Small $k$ overfits badly on the training subsample
-# (near-zero training MAE at $k=1$ while validation stays above 105 dollars).
-# Large $k$ smooths too much. **Standardization is essential**: the same $k$
+# All 40,000 training tickets are candidate neighbors. Evaluating on
+# 2,000 validation queries favors **distance-weighted KNN with k = 30**
+# (80.3 dollars MAE). The 1,000 training queries include their own exact
+# matches, so inverse-distance weighting gives zero training error at every
+# tested $k$. Validation error exceeds 105 dollars at $k=1$ and rises again
+# at $k=100$. **Standardization is essential**: the same $k$
 # on raw features scores 122.4 dollars because `distance_miles` and
 # `duration_minutes` dominate the Euclidean metric. Even tuned, KNN (79.2
 # dollars on full validation) **does not beat** linear regression (73.6), so
@@ -868,9 +880,9 @@ valid_table
 # %% [markdown]
 # **Gradient boosting** edges the random forest on validation (66.4 vs 66.6
 # dollars MAE). Both beat linear regression (73.6) and the tuned tree (72.9).
-# **KNN** lands at 79.2 dollars—worse than the trip-median baseline (83.1) is
-# close, but still behind the line. The ensemble gain is real on August
-# flights but modest in dollars.
+# KNN beats the previous trip median on validation (79.2 versus 83.1
+# dollars), but falls behind the linear model. The 13-cent gap between
+# ensembles gives little reason to expect the same ordering next month.
 
 # %% [markdown]
 # ### 6.7 Check against a trusted library
@@ -934,7 +946,7 @@ pd.DataFrame(
 # %%
 test_pred = {
     "Baseline: route median": predict_route_median(test),
-    "Baseline: yesterday's trip median": test["market_median_fare"].to_numpy(),
+    "Baseline: the previous trip median": test["market_median_fare"].to_numpy(),
     "Linear regression": dollars(linear, X[MAIN, "linear"]["test"]),
     "KNN": dollars(knn, X_knn["test"]),
     "Decision tree": dollars(tree, X_tree["test"]),
@@ -960,7 +972,7 @@ models = [
     "Random forest",
     "Gradient boosting",
 ]
-for name in ["Baseline: yesterday's trip median", *models]:
+for name in ["Baseline: the previous trip median", *models]:
     interval = bootstrap_metric(
         mean_absolute_error,
         y["test"],
@@ -1013,15 +1025,14 @@ plt.show()
 
 # %% [markdown]
 # On test flights, **gradient boosting** has the lowest MAE (**67.3 dollars**),
-# then the random forest (67.9), decision tree (71.0), and linear regression
-# (70.9). **KNN** is worst among the models at **87.7 dollars**—below even
-# yesterday's trip median (82.4). Paired bootstrap vs linear regression:
-# boosting is about **3.7 dollars better** (95% interval 2.7 to 4.7), the
-# forest about **3.0 dollars better** (2.0 to 4.0), the single tree is
-# indistinguishable, and KNN is about **16.8 dollars worse**. The honest
-# headline: tree **ensembles** buy a small but statistically visible gain;
-# memory-based KNN loses. About **55%** of boosting predictions land within
-# 20% of the listed fare, vs 51% for linear regression.
+# followed by the random forest (67.9), linear regression (70.9), and
+# decision tree (71.0). KNN's 87.7 dollars exceeds even the previous
+# trip median's 82.4. In a paired bootstrap against linear regression,
+# boosting reduces MAE by **3.6 dollars** (95% interval 2.6 to 4.6) and
+# the forest by **3.0 dollars** (2.0 to 4.0). The tree's interval includes
+# zero and KNN increases error by 16.9 dollars. Flexibility helps most when
+# combined with averaging or boosting. About 55% of boosting predictions
+# land within 20% of the listed fare, versus 51% for linear regression.
 
 # %% [markdown]
 # ### 7.1 How much of this needs the market fares?
@@ -1073,17 +1084,17 @@ refit_gap = abs(
     previous["Linear regression", "ticket + market"]["mae"]
     - test_table.loc["Linear regression", "MAE (USD)"]
 )
-print(
-    f"Linear regression refit here vs notebook 01, test MAE difference: {refit_gap:.2e} USD"
+assert refit_gap < 0.005, (
+    "Check the ridge penalty, preprocessing and split against notebook 01."
 )
+print(f"Difference from notebook 01 in linear test MAE: {refit_gap:.4f} USD")
 pd.DataFrame(feature_rows).T
 
 # %% [markdown]
-# Refitting notebook 01's linear model here matches notebook 01 within **0.05
-# dollars** test MAE. For the validation winner (**gradient boosting**), ticket
+# The refit reproduces notebook 01's linear test MAE to the cent. For the validation winner (**gradient boosting**), ticket
 # only scores 102.2 dollars test MAE vs **67.3** with market fares—the same
 # pattern as linear regression (105.3 vs 70.9 in notebook 01). The nonlinear
-# bends matter, but **yesterday's trip price level** still carries most of
+# bends matter, but **the trip’s recent price level** still carries most of
 # the predictive power.
 
 # %% [markdown]
@@ -1208,36 +1219,58 @@ plt.show()
 # the close-in under-pricing linear regression had.
 
 # %% [markdown]
-# ## 8. Limits and failure modes
+# ### 7.4 Is the comparison sensitive to overlapping search dates?
 #
-# ### 8.1 A random row split flatters the models that can memorize
+# Repeat the scoring on searches made after the last validation departure.
+# This also changes which lead times are represented. No model is refitted
+# or reselected using these rows.
 
 # %%
-# Pool every row, shuffle, and split 75/25 at random, the way a careless
-# analysis would. Preprocessing is refit on the random-training part, so the
-# ONLY thing that changes is which rows are held out.
-pooled = pd.concat([train, valid, test], ignore_index=True)
+later = test["searchDate"].ge("2022-09-01").to_numpy()
+assert test.loc[later, "searchDate"].min() > valid["searchDate"].max()
+print(f"Searches after August: {later.sum():,} of {len(test):,} test observations")
+pd.DataFrame(
+    {name: score(y["test"][later], pred[later]) for name, pred in test_pred.items()}
+).T
+
+# %% [markdown]
+# On the 8,370 searches after August, boosting again has the lowest MAE
+# (67.98 dollars versus 72.38 for linear regression). The forest has the
+# lowest RMSE (122.66 versus 124.62 for boosting). A larger penalty for
+# unusually large mistakes can change which ensemble looks preferable.
+#
+# ## 8. Limits and failure modes
+#
+# ### 8.1 A random row split can reward memorization
+#
+# Repeat the split diagnostic from notebook 01 on the development data
+# only. Both experiments use 40,000 training and 15,000 validation rows.
+# The random split allows repeated observations of an itinerary across
+# partitions, while the date split holds out every August departure.
+
+# %%
+pooled = pd.concat([train, valid], ignore_index=True)
 shuffled = pooled.sample(frac=1.0, random_state=0).reset_index(drop=True)
-cut = int(0.75 * len(shuffled))
-rand_train, rand_test = shuffled.iloc[:cut], shuffled.iloc[cut:]
-shared = set(zip(rand_train["legId"], rand_train["flightDate"], strict=True)) & set(
-    zip(rand_test["legId"], rand_test["flightDate"], strict=True)
-)
-rand_test_itins = set(zip(rand_test["legId"], rand_test["flightDate"], strict=True))
+rand_train, rand_valid = shuffled.iloc[: len(train)], shuffled.iloc[len(train) :]
+keys = ["legId", "flightDate"]
+seen = set(rand_train[keys].itertuples(index=False, name=None))
+held = set(rand_valid[keys].itertuples(index=False, name=None))
 print(
-    f"Random-split test itineraries that also have rows in random-split training: {len(shared):,} of {len(rand_test_itins):,} ({len(shared) / len(rand_test_itins):.1%})"
+    f"Random validation itineraries also seen in training: {len(seen & held):,} of {len(held):,} ({len(seen & held) / len(held):.1%})"
 )
 
-# KNN is scored on fixed 2,000-row subsets of each test set to bound its cost.
+# KNN is scored on fixed 2,000-row subsets of each validation set to bound its cost.
 rand_sub = np.sort(
-    np.random.default_rng(1).choice(len(rand_test), size=2000, replace=False)
+    np.random.default_rng(1).choice(len(rand_valid), size=2000, replace=False)
 )
-date_sub = np.sort(np.random.default_rng(2).choice(len(test), size=2000, replace=False))
+date_sub = np.sort(
+    np.random.default_rng(2).choice(len(valid), size=2000, replace=False)
+)
 rand_log_y = np.log(rand_train["totalFare"].to_numpy())
-rand_y_test = rand_test["totalFare"].to_numpy()
+rand_y_valid = rand_valid["totalFare"].to_numpy()
 
 configs = {
-    "Linear regression": ("linear", lambda: LinearRegression()),
+    "Linear regression": ("linear", lambda: LinearRegression(alpha=0.001)),
     "KNN, k = 1 (pure memory)": ("knn", lambda: KNeighborsRegressor(n_neighbors=1)),
     "KNN, tuned": (
         "knn",
@@ -1256,11 +1289,11 @@ for name, (family, make) in configs.items():
     use_rand = rand_sub if family == "knn" else slice(None)
     use_date = date_sub if family == "knn" else slice(None)
     rand_mae = mean_absolute_error(
-        rand_y_test[use_rand],
-        dollars(rand_model, rand_prep.transform(rand_test.iloc[use_rand])),
+        rand_y_valid[use_rand],
+        dollars(rand_model, rand_prep.transform(rand_valid.iloc[use_rand])),
     )
     date_mae = mean_absolute_error(
-        y["test"][use_date], dollars(date_model, X[MAIN, family]["test"][use_date])
+        y["valid"][use_date], dollars(date_model, X[MAIN, family]["valid"][use_date])
     )
     split_rows.append(
         {
@@ -1287,26 +1320,25 @@ ax.barh(
     positions + 0.2,
     split_table["flight-date split MAE (USD)"],
     height=0.4,
-    color=role_color("test"),
-    label="Flight-date split (reported)",
+    color=role_color("valid"),
+    label="August validation",
 )
 ax.set_yticks(positions, split_table.index)
 ax.invert_yaxis()
 ax.set(
-    xlabel="Test MAE (USD)", title="The same models under two ways of holding out data"
+    xlabel="Validation MAE (USD)",
+    title="The same models under two ways of holding out data",
 )
 ax.legend()
 plt.show()
 
 # %% [markdown]
-# When rows are shuffled and split at random, **84%** of test itineraries also
-# appear in training—near-copies at different lead times. **KNN with k = 1**
-# drops to **46.2 dollars** MAE on that leaked split but **113.7 dollars** on
-# the honest flight-date split (ratio 0.41). Tuned KNN and unlimited-depth
-# trees show the same inversion. Linear regression and the tuned tree move
-# only slightly (ratios near 1.0) because they cannot memorize one row. This
-# is the required evidence that **split protocol matters** and that flexible
-# models can look brilliant on the wrong holdout.
+# In the random split, 85.5% of validation itineraries also appear in
+# training. One-neighbor MAE falls from 103.51 to 44.19 dollars and
+# tuned KNN from 78.46 to 58.79. Linear error rises from 73.56 to 78.48.
+# The split changes which model looks best. Because shuffling also
+# mixes months, the comparison combines repeated itineraries and seasonal
+# change. It cannot assign the entire difference to memorization.
 
 # %% [markdown]
 # ### 8.2 Do the errors drift with the flight month?
@@ -1397,9 +1429,9 @@ plt.show()
 # Save the headline test numbers for the project summary and the README.
 record_rows = [
     (
-        "Baseline: yesterday's trip median",
+        "Baseline: the previous trip median",
         "market",
-        test_pred["Baseline: yesterday's trip median"],
+        test_pred["Baseline: the previous trip median"],
     ),
     ("Linear regression", MAIN, test_pred["Linear regression"]),
     ("KNN", MAIN, test_pred["KNN"]),
@@ -1421,7 +1453,6 @@ records = [
     for name, features, pred in record_rows
 ]
 print("Saved:", save_records("02_fare_models", records).name)
-print(f"Notebook run time: {time.perf_counter() - notebook_start:.0f} s")
 
 # %% [markdown]
 # ## 9. What this lets the user decide
@@ -1430,7 +1461,7 @@ print(f"Notebook run time: {time.perf_counter() - notebook_start:.0f} s")
 # random forest** improve typical error by about **3–4 dollars** versus
 # notebook 01's linear model on held-out autumn flights (~67 vs ~71 dollars
 # MAE)—real, but smaller than day-to-day noise on many routes. They do **not**
-# replace yesterday's trip median as a sanity check; market features still
+# replace the previous trip median as a sanity check; market features still
 # dominate. **KNN is not worth using** here: it loses to linear regression and
 # even to the simple median baseline on test data, and it is the model most
 # fooled by a random row split.

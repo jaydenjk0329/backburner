@@ -415,13 +415,16 @@ print(f"Smallest cell: {int(count.min().min())} trips")
 #
 # **Roles.** Training rows fit the preprocessing and the models. Validation
 # rows choose the architecture, `alpha` and the decision threshold. Test
-# rows are used once, in section 7.
+# rows are scored in section 7 after these choices are frozen. Later
+# test comparisons diagnose the same models without changing them.
 #
 # **A second, internal hold-out.** Early stopping needs data the weights
 # were not fitted to. The network takes a random 10% of the *training* rows
 # for that. Those rows come from the same months as the rest of the training
 # data, so early stopping guards against memorizing training rows. It cannot
-# see how the model will do in a later month.
+# see how the model will do in a later month. This internal subset shares
+# the training preprocessor. August and September rows contribute neither
+# to those transformations nor to the parameter updates.
 #
 # **Preprocessing**, fitted on training rows only (the `prep` object created
 # in section 3): numeric features standardized with training means and
@@ -898,34 +901,31 @@ regressor = MLPRegressor(
     n_iter_no_change=8,
     random_state=0,
 ).fit(X["train"], y_change["train"])
-pred_change = {
-    name: regressor.predict(X[name]).ravel() for name in ("train", "valid", "test")
-}
-reg_rows = {
-    split: {
-        "MAE, MLPRegressor": mean_absolute_error(y_change[split], pred_change[split]),
-        "MAE, train-mean baseline": mean_absolute_error(
-            y_change[split], np.full_like(y_change[split], mean_change)
+median_change = float(np.median(y_change["train"]))
+
+
+def change_metrics(split: str) -> dict[str, float]:
+    """Compare with the training mean for squared loss and median for MAE."""
+    truth = y_change[split]
+    prediction = regressor.predict(X[split]).ravel()
+    return {
+        "MAE, MLPRegressor": mean_absolute_error(truth, prediction),
+        "MAE, train mean": mean_absolute_error(truth, np.full_like(truth, mean_change)),
+        "MAE, train median": mean_absolute_error(
+            truth, np.full_like(truth, median_change)
         ),
-        "R², MLPRegressor": r2_score(y_change[split], pred_change[split]),
+        "R², MLPRegressor": r2_score(truth, prediction),
     }
-    for split in ("train", "valid", "test")
-}
-print(
-    f"MLPRegressor stopped after {regressor.n_epochs_} epochs "
-    f"({regressor.n_layers_} layers, {sum(W.size for W in regressor.coefs_)} weights)."
-)
-pd.DataFrame(reg_rows).T
+
+
+print(f"MLPRegressor trained for {regressor.n_epochs_} epochs.")
+pd.DataFrame({name: change_metrics(name) for name in ("train", "valid")}).T
 
 # %% [markdown]
-# On the same standardized wait features, a 32-unit `MLPRegressor` (stopped
-# after 40 epochs, 1,440 weights) beats the constant train-mean guess of
-# `fare_change` on every split: validation MAE **0.212** vs baseline **0.238**,
-# test MAE **0.220** vs **0.245**, with $R^2$ **0.42 / 0.31 / 0.29** on
-# train / valid / test. Absolute errors are still large relative to typical
-# fare moves, so this is evidence that squared-loss backprop runs
-# correctly—not a claim that continuous fare-change forecasting is solved.
-# The booking decision in section 7 continues to use the **classifier**.
+# Validation MAE falls from 0.238 for the training mean to 0.212 for
+# the network, a drop of about 2.6 percentage points of today's fare.
+# A constant median is a useful second benchmark because it minimizes
+# training MAE. The classifier alone determines the booking threshold.
 
 # %% [markdown]
 # ### 6.8 Reference comparison against scikit-learn
@@ -1040,6 +1040,15 @@ with pd.option_context("display.float_format", "{:.4f}".format):
 # model. **Seed 0 is the designated network** for the headline numbers,
 # decided before the test rows were touched. The other four seeds are
 # reported beside it, because the spread between them is part of the answer.
+
+# %%
+# Score the regression side experiment with the same frozen split.
+pd.Series(change_metrics("test"), name="September changes").to_frame()
+
+# %% [markdown]
+# The regression model explains about 29% of test variation. Mean absolute
+# error is 0.220, against 0.245 for the mean baseline. An average miss
+# of 22 percentage points makes a precise individual forecast difficult.
 
 # %%
 MAIN_SEED = 0
