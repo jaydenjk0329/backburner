@@ -35,7 +35,15 @@ def test_dashboard_dict_serializable(fast_session: ProductSession) -> None:
     assert "gates" in data
     assert data["gates"]["ranking"] in {"KEEP", "KILL"}
     assert data["eval"]["ship_decision"]["ranking"] == data["gates"]["ranking"]
-    assert data["pages"]["rows"]
+    pages = data["pages"]
+    assert (pages["n_train"], pages["n_valid"], pages["n_pages"]) == (815, 272, 272)
+    assert len(pages["rows"]) == 272
+    assert pages["bucket_agreement"] == pytest.approx(263 / 272, abs=5e-7)
+    assert pages["type_accuracy"] == pytest.approx(248 / 272, abs=5e-7)
+    assert "advice" not in data["triage"]["rows"][0]
+    assert data["triage"]["policy_claims_savings"] == (
+        data["gates"]["policy"] == "KEEP"
+    )
     first_page = data["pages"]["rows"][0]
     assert first_page["time_sensitive"] is True
     assert first_page["advice"] == "act now"
@@ -52,6 +60,8 @@ def test_import_flights_full_and_fallback(fast_session: ProductSession) -> None:
     partial = fast_session.import_flights_csv(minimal)
     assert partial["scored_with_model"] is False
     assert partial["note"]
+    assert fast_session._bundle is None
+    assert partial["rows"][0]["p_rise"] is None
     assert partial["rows"][0]["days_to_departure"] == 9
 
     bundle = fast_session._ensure_flight()
@@ -63,8 +73,14 @@ def test_import_flights_full_and_fallback(fast_session: ProductSession) -> None:
     full_csv = header + "\n" + values + "\n"
     scored = fast_session.import_flights_csv(full_csv)
     assert scored["scored_with_model"] is True
+    assert "advice" not in scored["rows"][0]
+    close = bundle.splits.test.iloc[:1][columns].copy()
+    close["days_to_departure"] = 5
+    fallback = fast_session.import_flights_csv(close.to_csv(index=False))
+    assert not fallback["scored_with_model"]
+    assert "forecast window" in fallback["note"]
     assert scored["rows"][0]["p_rise"] == pytest.approx(
-        float(scored["rows"][0]["p_rise"]), rel=0, abs=0
+        bundle.rise_probability["test"][0], rel=0, abs=5e-7
     )
 
 
@@ -86,6 +102,17 @@ def test_http_health_and_dashboard(fast_session: ProductSession) -> None:
         status, health = _http_json(host, port, "/api/health")
         assert status == 200
         assert health["ok"] is True
+
+        for bad in ("0", "-1", "501", "abc"):
+            status, error = _http_json(host, port, f"/api/triage?top_n={bad}")
+            assert status == 400 and "top_n" in error["error"]
+        for path in ("/", "/static/app.js", "/static/app.css"):
+            conn = http.client.HTTPConnection(host, port, timeout=10)
+            conn.request("GET", path)
+            response = conn.getresponse()
+            assert response.status == 200
+            assert response.read()
+            conn.close()
 
         status, dash = _http_json(host, port, "/api/dashboard")
         assert status == 200
@@ -110,3 +137,41 @@ def test_http_health_and_dashboard(fast_session: ProductSession) -> None:
     finally:
         httpd.shutdown()
         thread.join(timeout=5)
+        httpd.server_close()
+
+
+def test_evaluation_can_be_first_request(fast_session: ProductSession) -> None:
+    # A startup deadlock should fail the test instead of hanging CI.
+    result = {}
+    thread = threading.Thread(
+        target=lambda: result.update(fast_session.eval_payload()), daemon=True
+    )
+    thread.start()
+    thread.join(timeout=60)
+    assert not thread.is_alive()
+    assert result["n_test"] == FAST_EVAL
+    assert result == fast_session.eval_payload()
+    assert result["ship_decision"] == fast_session.gates_payload()
+
+
+@pytest.mark.parametrize(
+    "row",
+    [
+        "",
+        "ORD,JFK,-1,146",
+        "ORD,JFK,1.5,146",
+        "ORD,JFK,3,0",
+        "ORD,JFK,3,inf",
+        "ORD,JFK,3,",
+        "ORD,JFK,unknown,5",
+        ",JFK,20,10",
+        "ORD,ORD,20,10",
+        "<tag>,JFK,20,10",
+        "ORD,JF,2,20",
+    ],
+)
+def test_csv_rejects_malformed_records(fast_session: ProductSession, row: str) -> None:
+    header = "startingAirport,destinationAirport,days_to_departure,min_fare\n"
+    with pytest.raises(ValueError):
+        fast_session.import_flights_csv(header + row)
+    assert fast_session._bundle is None

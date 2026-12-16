@@ -11,29 +11,27 @@ import numpy as np
 import pandas as pd
 
 from backburner import __version__
-from backburner.datasets import load_wait_splits, load_website_pages
-from backburner.decisions import evaluate_booking_policy, threshold_policy
-from backburner.evals.criteria import ShipDecision, decide_ship
-from backburner.evals.fare_rise import FareRiseEvalReport, _load_notebook_logistic_row
+from backburner.datasets import (
+    WAIT_CATEGORICAL_FEATURES,
+    WAIT_NUMERIC_FEATURES,
+    load_wait_splits,
+    load_website_pages,
+)
+from backburner.evals.fare_rise import FareRiseEvalReport, evaluate_fare_rise_bundle
 from backburner.linear_models import LogisticRegression
-from backburner.metrics import roc_auc_score
 from backburner.model_selection import train_test_split
 from backburner.preprocessing import TfidfVectorizer
 from backburner.product.triage import TriageReport, _triage_from_bundle
 from backburner.product.wait_protocol import (
     BOOK_NOW_THRESHOLD,
-    TOP_ATTENTION_FRACTION,
     FareRiseBundle,
-    attention_share_at_top,
     fit_fare_rise_logistic,
     flight_route_label,
-    soonest_departure_priority,
-    waiting_cost,
 )
 
-# UI defaults: smaller than notebook caps for snappier first load (see README).
-DEFAULT_MAX_TRAIN_ROWS = 20_000
-DEFAULT_MAX_EVAL_ROWS = 8_000
+# Use the same sample sizes as notebooks 03 and 08.
+DEFAULT_MAX_TRAIN_ROWS = 40_000
+DEFAULT_MAX_EVAL_ROWS = 15_000
 
 TIME_SENSITIVE_TYPES = frozenset({"Travel", "E-Commerce", "News", "Sports"})
 
@@ -53,11 +51,6 @@ __all__ = [
     "TIME_SENSITIVE_TYPES",
     "get_product_session",
 ]
-
-
-def _required_wait_columns(bundle: FareRiseBundle) -> tuple[str, ...]:
-    prep = bundle.preprocessor
-    return tuple(prep.numeric + prep.passthrough + prep.categorical)
 
 
 def _json_float(value: float) -> float:
@@ -96,74 +89,30 @@ def _triage_dict(report: TriageReport, *, top_n: int) -> dict[str, Any]:
     }
 
 
-def _eval_from_bundle(
-    bundle: FareRiseBundle,
-    *,
-    threshold: float = BOOK_NOW_THRESHOLD,
-    results_stem: str | None = "03_wait_models",
-) -> FareRiseEvalReport:
-    test = bundle.splits.test
-    if test.empty:
-        raise ValueError("Test split is empty; cannot run fare-rise eval.")
-    probability = bundle.rise_probability["test"]
-    labels = test["fare_rises"].to_numpy()
-    cost = waiting_cost(test)
-    roc = float(roc_auc_score(labels, probability))
-    wait = threshold_policy(probability, threshold)
-    policy = evaluate_booking_policy(
-        test["min_fare"].to_numpy(),
-        test["future_min_fare"].to_numpy(),
-        wait,
-    )
-    rise_share = attention_share_at_top(probability, cost, TOP_ATTENTION_FRACTION)
-    soonest_share = attention_share_at_top(
-        soonest_departure_priority(test), cost, TOP_ATTENTION_FRACTION
-    )
-    ship = decide_ship(
-        mean_saving_vs_book_now=policy.mean_saving_vs_book_now,
-        attention_top20_rise_prob=rise_share,
-        attention_top20_soonest=soonest_share,
-    )
-    reference = _load_notebook_logistic_row(results_stem)
-    return FareRiseEvalReport(
-        roc_auc=roc,
-        mean_saving_vs_book_now=policy.mean_saving_vs_book_now,
-        attention_top20_rise_prob=rise_share,
-        attention_top20_soonest=soonest_share,
-        attention_top20_random=TOP_ATTENTION_FRACTION,
-        n_test=len(test),
-        threshold=threshold,
-        ship_decision=ship,
-        notebook_reference=reference,
-    )
-
-
-def _gates_dict(ship: ShipDecision) -> dict[str, Any]:
-    payload = asdict(ship)
-    return payload
-
-
 def _fit_page_backlog() -> dict[str, Any]:
     pages = load_website_pages()
     labels = pages["category"].to_numpy()
     all_rows = np.arange(len(pages))
-    train_rows, _test_rows = train_test_split(
+    rest_rows, test_rows = train_test_split(
         all_rows, test_size=0.20, stratify=labels, random_state=0
     )
+    # Keep the same validation pages out of fitting as in notebook 08.
+    train_rows, valid_rows = train_test_split(
+        rest_rows, test_size=0.25, stratify=labels[rest_rows], random_state=0
+    )
     train_pages = pages.iloc[train_rows]
+    pages = pages.iloc[test_rows]
     vectorizer = TfidfVectorizer(**_VECTORIZER_KW)
     x_train = vectorizer.fit_transform(train_pages["text"].tolist()).astype(np.float64)
     y_train = train_pages["category"].to_numpy()
     page_model = LogisticRegression(**_PAGE_LOGISTIC_KW).fit(x_train, y_train)
 
-    x_all = vectorizer.transform(pages["text"].tolist()).astype(np.float64)
-    probabilities = page_model.predict_proba(x_all)
-    predicted = page_model.predict(x_all)
-    class_index = {label: idx for idx, label in enumerate(page_model.classes_)}
-    pred_prob = np.array(
-        [probabilities[i, class_index[predicted[i]]] for i in range(len(predicted))],
-        dtype=np.float64,
-    )
+    x_test = vectorizer.transform(pages["text"].tolist()).astype(np.float64)
+    probabilities = page_model.predict_proba(x_test)
+    predicted = page_model.classes_[probabilities.argmax(axis=1)]
+    pred_prob = probabilities.max(axis=1)
+    actual = pages["category"].to_numpy()
+    actual_bucket = np.isin(actual, list(TIME_SENSITIVE_TYPES))
     time_sensitive = np.isin(predicted, list(TIME_SENSITIVE_TYPES))
     advice = np.where(time_sensitive, "act now", "can wait")
     order = np.lexsort((-pred_prob, -time_sensitive.astype(np.int8)))
@@ -184,6 +133,9 @@ def _fit_page_backlog() -> dict[str, Any]:
         "time_sensitive_types": sorted(TIME_SENSITIVE_TYPES),
         "n_pages": len(pages),
         "n_train": len(train_pages),
+        "n_valid": len(valid_rows),
+        "type_accuracy": _json_float(np.mean(predicted == actual)),
+        "bucket_agreement": _json_float(np.mean(time_sensitive == actual_bucket)),
         "rows": rows,
     }
 
@@ -205,7 +157,6 @@ class ProductSession:
         self._bundle: FareRiseBundle | None = None
         self._eval: FareRiseEvalReport | None = None
         self._pages: dict[str, Any] | None = None
-        self._wait_columns: tuple[str, ...] | None = None
 
     def _ensure_flight(self) -> FareRiseBundle:
         if self._bundle is not None:
@@ -218,16 +169,16 @@ class ProductSession:
                     random_state=self._random_state,
                 )
                 self._bundle = fit_fare_rise_logistic(splits)
-                self._wait_columns = _required_wait_columns(self._bundle)
             return self._bundle
 
     def _ensure_eval(self) -> FareRiseEvalReport:
         if self._eval is not None:
             return self._eval
+        # Fitting uses the same lock. Resolve that dependency before acquiring it.
+        bundle = self._ensure_flight()
         with self._lock:
             if self._eval is None:
-                bundle = self._ensure_flight()
-                self._eval = _eval_from_bundle(bundle)
+                self._eval = evaluate_fare_rise_bundle(bundle)
             return self._eval
 
     def _ensure_pages(self) -> dict[str, Any]:
@@ -240,7 +191,9 @@ class ProductSession:
 
     def triage_payload(self, *, top_n: int = 25) -> dict[str, Any]:
         bundle = self._ensure_flight()
-        report = _triage_from_bundle(bundle, top_n=top_n, threshold=BOOK_NOW_THRESHOLD)
+        report = _triage_from_bundle(
+            bundle, top_n=top_n, evaluation=self._ensure_eval()
+        )
         return _triage_dict(report, top_n=top_n)
 
     def eval_payload(self) -> dict[str, Any]:
@@ -250,7 +203,7 @@ class ProductSession:
         return self._ensure_pages()
 
     def gates_payload(self) -> dict[str, Any]:
-        return _gates_dict(self._ensure_eval().ship_decision)
+        return asdict(self._ensure_eval().ship_decision)
 
     def to_dashboard_dict(self, *, top_n: int = 25) -> dict[str, Any]:
         """JSON-serializable dashboard bundle for the web UI."""
@@ -267,6 +220,8 @@ class ProductSession:
     def import_flights_csv(self, text: str) -> dict[str, Any]:
         """Rank rows from a user-uploaded flight CSV."""
         frame = pd.read_csv(io.StringIO(text))
+        if frame.empty:
+            raise ValueError("CSV must include at least one flight.")
         required_minimum = {
             "startingAirport",
             "destinationAirport",
@@ -280,52 +235,54 @@ class ProductSession:
                 f"missing {sorted(missing_minimum)}."
             )
 
-        bundle = self._ensure_flight()
-        wait_columns = self._wait_columns or _required_wait_columns(bundle)
-        can_score = set(wait_columns).issubset(frame.columns)
-        note: str | None = None
-        ranked = frame.copy()
+        for name in WAIT_CATEGORICAL_FEATURES:
+            codes = frame[name].astype("string").str.strip().str.upper()
+            if not codes.str.fullmatch("[A-Z]{3}", na=False).all():
+                raise ValueError(f"{name} must contain three-letter airport codes.")
+            frame[name] = codes
+        if (frame["startingAirport"] == frame["destinationAirport"]).any():
+            raise ValueError("Origin and destination must be different.")
+        can_score = set(WAIT_NUMERIC_FEATURES).issubset(frame.columns)
+        numeric = (
+            WAIT_NUMERIC_FEATURES if can_score else ["min_fare", "days_to_departure"]
+        )
+        for name in numeric:
+            values = pd.to_numeric(frame[name], errors="coerce")
+            if not np.isfinite(values.to_numpy(dtype=float)).all():
+                raise ValueError(f"{name} must contain only finite numbers.")
+            frame[name] = values
+        days = frame["days_to_departure"]
+        if ((days < 0) | (days % 1 != 0)).any():
+            raise ValueError("days_to_departure must be a non-negative whole number.")
+        if (frame["min_fare"] <= 0).any():
+            raise ValueError("min_fare must be positive.")
 
-        if can_score:
-            design = bundle.preprocessor.transform(ranked)
-            p_rise = bundle.model.predict_proba(design)[:, 1]
-            wait = threshold_policy(p_rise, BOOK_NOW_THRESHOLD)
-            ranked["route"] = flight_route_label(ranked)
-            ranked["p_rise"] = p_rise
-            ranked["advice"] = np.where(wait, "wait", "book")
-            ranked = ranked.sort_values("p_rise", ascending=False, kind="stable")
+        frame["route"] = flight_route_label(frame)
+        note: str | None = None
+        if can_score and (days > 7).all():
+            bundle = self._ensure_flight()
+            design = bundle.preprocessor.transform(frame)
+            frame["p_rise"] = bundle.model.predict_proba(design)[:, 1]
+            ranked = frame.sort_values("p_rise", ascending=False, kind="stable")
         else:
-            note = (
-                "Full wait-model features were not present; ranked by "
-                "soonest departure (days_to_departure ascending)."
+            can_score = False
+            reason = (
+                "Some flights depart within the seven-day forecast window."
+                if (days <= 7).any()
+                else "The CSV lacks some model features."
             )
-            if (
-                "startingAirport" in frame.columns
-                and "destinationAirport" in frame.columns
-            ):
-                ranked["route"] = flight_route_label(ranked)
-            else:
-                ranked["route"] = ""
-            ranked["p_rise"] = np.nan
-            ranked["advice"] = "unknown"
-            ranked = ranked.sort_values(
-                "days_to_departure", ascending=True, kind="stable"
-            )
+            note = f"{reason} Sorted all rows by earliest departure."
+            frame["p_rise"] = np.nan
+            ranked = frame.sort_values("days_to_departure", kind="stable")
 
         rows = _dataframe_records(
             ranked[
                 [
-                    c
-                    for c in (
-                        "route",
-                        "startingAirport",
-                        "destinationAirport",
-                        "days_to_departure",
-                        "min_fare",
-                        "p_rise",
-                        "advice",
-                    )
-                    if c in ranked.columns
+                    "route",
+                    *WAIT_CATEGORICAL_FEATURES,
+                    "days_to_departure",
+                    "min_fare",
+                    "p_rise",
                 ]
             ]
         )

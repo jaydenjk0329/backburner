@@ -45,9 +45,9 @@ class BackburnerHandler(BaseHTTPRequestHandler):
         *,
         status: HTTPStatus = HTTPStatus.OK,
     ) -> None:
-        body = json.dumps(payload, separators=(",", ":"), sort_keys=True).encode(
-            "utf-8"
-        )
+        body = json.dumps(
+            payload, separators=(",", ":"), sort_keys=True, allow_nan=False
+        ).encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
@@ -59,8 +59,10 @@ class BackburnerHandler(BaseHTTPRequestHandler):
 
     def _read_body(self) -> bytes:
         length = int(self.headers.get("Content-Length", "0"))
+        if length < 0:
+            raise ValueError("Content-Length must be non-negative.")
         if length > MAX_IMPORT_BYTES:
-            raise ValueError(f"Request body exceeds {MAX_IMPORT_BYTES} bytes.")
+            raise OverflowError(f"Request body exceeds {MAX_IMPORT_BYTES} bytes.")
         return self.rfile.read(length)
 
     def _serve_static(self, relative: str) -> None:
@@ -150,6 +152,9 @@ class BackburnerHandler(BaseHTTPRequestHandler):
         try:
             raw = self._read_body()
         except ValueError as exc:
+            self._send_error_json(str(exc), status=HTTPStatus.BAD_REQUEST)
+            return
+        except OverflowError as exc:
             self._send_error_json(str(exc), status=HTTPStatus.REQUEST_ENTITY_TOO_LARGE)
             return
 

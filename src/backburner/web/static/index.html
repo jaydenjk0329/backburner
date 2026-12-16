@@ -3,10 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Backburner — Act on what costs you to wait</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,700&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet" />
+  <title>Backburner — Flight searches and saved pages</title>
   <link rel="stylesheet" href="/static/app.css" />
 </head>
 <body>
@@ -15,7 +12,7 @@
     <aside class="rail">
       <header class="brand">
         <p class="brand-mark">Backburner</p>
-        <p class="brand-line">Act on what costs you to wait.</p>
+        <p class="brand-line">Flight searches and saved pages.</p>
       </header>
 
       <nav class="sources" aria-label="Backlog sources">
@@ -30,47 +27,45 @@
       </nav>
 
       <button type="button" class="run" id="run-triage">
-        Run triage
-        <kbd>⌘R</kbd>
+        Reload examples
       </button>
 
-      <p class="rail-foot" id="data-note">Loading real holdout flights and pages…</p>
+      <p class="rail-foot" id="data-note">Loading public examples…</p>
     </aside>
 
     <main class="stage">
       <div class="stage-head">
         <h1 id="stage-title">Backlog</h1>
-        <p class="stage-meta" id="stage-meta">Fitting models on public processed data</p>
+        <p class="stage-meta" id="stage-meta">Fitting models on public data</p>
       </div>
 
-      <div id="status" class="status" hidden></div>
-
-      <ol class="backlog" id="backlog" aria-live="polite"></ol>
+      <div id="status" role="status" class="status" hidden></div>
 
       <label class="drop" id="dropzone">
-        <input type="file" id="csv-input" accept=".csv,text/csv" hidden />
-        <span class="drop-title">Drop your own searches</span>
-        <span class="drop-sub">Personal CSV import · startingAirport, destinationAirport, days_to_departure, min_fare</span>
+        <input type="file" id="csv-input" accept=".csv,text/csv" class="file-input" />
+        <span class="drop-title">Open a flight CSV or drop it here</span>
+        <span class="drop-sub">Local import · up to 2 MB. Include startingAirport, destinationAirport, days_to_departure and min_fare to sort by departure date. Model scoring needs all 16 features.</span>
       </label>
+      <ol class="backlog" id="backlog" aria-live="polite"></ol>
     </main>
 
-    <aside class="gates" aria-label="Product gates">
-      <h2>Product gates</h2>
+    <aside class="gates" aria-label="Flight evaluation">
+      <h2>Flight evaluation</h2>
 
-      <section class="gate ship" id="gate-ship">
-        <p class="gate-kicker">Ship</p>
-        <p class="gate-title">Ranking by waiting cost</p>
+      <section class="gate" id="gate-ship">
+        <p class="gate-kicker">Ranking</p>
+        <p class="gate-title">Which searches to review</p>
         <p class="gate-body" id="ship-body">—</p>
       </section>
 
-      <section class="gate kill" id="gate-kill">
-        <p class="gate-kicker">Kill</p>
-        <p class="gate-title">Booking-policy promises</p>
+      <section class="gate" id="gate-kill">
+        <p class="gate-kicker">Booking</p>
+        <p class="gate-title">Does waiting save money?</p>
         <p class="gate-body" id="kill-body">—</p>
       </section>
 
       <section class="attention">
-        <p class="attn-label">Top 20% of waiting cost</p>
+        <p class="attn-label">Share of net cost in the first 20%</p>
         <div class="bars" id="attention-bars"></div>
         <p class="attn-foot" id="eval-foot">—</p>
       </section>
