@@ -7,7 +7,7 @@ from typing import Self
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
-from backburner._numerics import logsumexp, sigmoid, softmax
+from backburner._numerics import log_softmax, sigmoid, softmax
 from backburner.base import BaseEstimator, ClassifierMixin
 from backburner.validation import (
     check_array,
@@ -78,14 +78,14 @@ def _loss_and_gradient(
     if coef.shape[0] == 1:
         z = X @ coef[0] + intercept[0]
         # log(1 + e^z) computed as logaddexp(0, z) never overflows.
-        per_sample = np.logaddexp(0.0, z) - y_encoded * z
+        per_sample = np.logaddexp(0.0, np.where(y_encoded == 1, -z, z))
         residual = sample_weight * (sigmoid(z) - y_encoded)
         grad_coef = (residual @ X)[None, :] + alpha * coef
         grad_intercept = np.array([residual.sum()])
     else:
         rows = np.arange(X.shape[0])
         Z = X @ coef.T + intercept
-        per_sample = logsumexp(Z) - Z[rows, y_encoded]
+        per_sample = -log_softmax(Z)[rows, y_encoded]
         residual = softmax(Z)
         residual[rows, y_encoded] -= 1.0
         residual *= sample_weight[:, None]

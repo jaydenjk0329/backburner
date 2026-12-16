@@ -7,6 +7,7 @@ from typing import Self
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
+from backburner._numerics import squared_distances as _squared_distances
 from backburner.base import BaseEstimator, ClusterMixin, TransformerMixin
 from backburner.validation import (
     check_array,
@@ -23,19 +24,6 @@ __all__ = ["KMeans"]
 _CHUNK_ENTRIES = 2**23
 
 
-def _squared_distances(
-    X: NDArray[np.float64], centers: NDArray[np.float64]
-) -> NDArray[np.float64]:
-    """Squared Euclidean distances, shape ``(n_samples, n_clusters)``."""
-    D = (
-        np.einsum("ij,ij->i", X, X)[:, None]
-        - 2.0 * (X @ centers.T)
-        + np.einsum("ij,ij->i", centers, centers)[None, :]
-    )
-    np.maximum(D, 0.0, out=D)
-    return D
-
-
 def _assign(
     X: NDArray[np.float64],
     centers: NDArray[np.float64],
@@ -50,18 +38,11 @@ def _assign(
     centers_sq = np.einsum("ij,ij->i", centers, centers)
     step = max(1, _CHUNK_ENTRIES // centers.shape[0])
     for start in range(0, n_samples, step):
-        # ||x||^2 is the same for every center, so the nearest center is the
-        # argmin of ||mu||^2 - 2 x.mu; ||x||^2 is added back afterwards.
-        partial = X[start : start + step] @ centers.T
-        partial *= -2.0
-        partial += centers_sq
-        chunk_labels = np.argmin(partial, axis=1)
-        labels[start : start + step] = chunk_labels
-        nearest[start : start + step] = (
-            partial[np.arange(partial.shape[0]), chunk_labels]
-            + x_sq[start : start + step]
-        )
-    np.maximum(nearest, 0.0, out=nearest)
+        chunk = slice(start, start + step)
+        distances = _squared_distances(X[chunk], centers, x_sq[chunk], centers_sq)
+        chosen = np.argmin(distances, axis=1)
+        labels[chunk] = chosen
+        nearest[chunk] = distances[np.arange(len(chosen)), chosen]
     return labels, nearest
 
 

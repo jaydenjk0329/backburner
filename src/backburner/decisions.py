@@ -20,6 +20,8 @@ import numpy as np
 import pandas as pd
 from numpy.typing import ArrayLike, NDArray
 
+from backburner.validation import check_scalar
+
 __all__ = [
     "BookingPolicyResult",
     "attention_curve",
@@ -155,11 +157,14 @@ def threshold_policy(
     Raises
     ------
     ValueError
-        If a probability is outside ``[0, 1]`` or not finite.
+        If a probability is outside ``[0, 1]`` or any input is not finite.
+    TypeError
+        If the threshold is not a real number.
     """
+    check_scalar(threshold, "threshold", target_type=float)
     probability = np.asarray(rise_probability, dtype=float)
-    if probability.ndim != 1:
-        raise ValueError("rise_probability must be 1-dimensional.")
+    if probability.ndim != 1 or probability.size == 0:
+        raise ValueError("rise_probability must be a non-empty 1-dimensional array.")
     if not np.all(np.isfinite(probability)) or np.any(
         (probability < 0) | (probability > 1)
     ):

@@ -107,6 +107,10 @@ def bootstrap_metric(
     pred = np.asarray(y_pred)
     if true.ndim != 1 or true.shape[0] == 0:
         raise ValueError("y_true must be a non-empty 1-dimensional array.")
+    if pred.ndim not in (1, 2) or (pred.ndim == 2 and pred.shape[1] == 0):
+        raise ValueError(
+            "y_pred must be a vector or a matrix with at least one column."
+        )
     if pred.shape[0] != true.shape[0]:
         raise ValueError(
             f"y_true and y_pred have different lengths: {true.shape[0]} and "

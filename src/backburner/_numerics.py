@@ -1,4 +1,4 @@
-"""Numerically stable building blocks shared by the probabilistic models.
+"""Numerically stable probability and distance calculations.
 
 Naive formulas such as ``1 / (1 + exp(-z))`` or ``log(sum(exp(z)))`` overflow
 for logits of a few hundred. The versions here are algebraically identical but
@@ -11,7 +11,7 @@ from __future__ import annotations
 import numpy as np
 from numpy.typing import NDArray
 
-__all__ = ["log_softmax", "logsumexp", "sigmoid", "softmax"]
+__all__ = ["log_softmax", "logsumexp", "sigmoid", "softmax", "squared_distances"]
 
 
 def sigmoid(z: NDArray[np.float64]) -> NDArray[np.float64]:
@@ -68,7 +68,10 @@ def log_softmax(Z: NDArray[np.float64]) -> NDArray[np.float64]:
     ndarray of shape (n_samples, n_classes)
         Log-probabilities (all finite for finite ``Z``).
     """
-    return Z - logsumexp(Z)[:, None]
+    # Subtracting logsumexp from *unshifted* logits loses log(k) when
+    # the common offset is much larger than a unit in the last place.
+    shifted = Z - Z.max(axis=1, keepdims=True)
+    return shifted - np.log(np.exp(shifted).sum(axis=1, keepdims=True))
 
 
 def softmax(Z: NDArray[np.float64]) -> NDArray[np.float64]:
@@ -86,3 +89,40 @@ def softmax(Z: NDArray[np.float64]) -> NDArray[np.float64]:
     """
     shifted = np.exp(Z - Z.max(axis=1, keepdims=True))
     return shifted / shifted.sum(axis=1, keepdims=True)
+
+
+def squared_distances(
+    X: NDArray[np.float64],
+    Y: NDArray[np.float64],
+    x_sq: NDArray[np.float64] | None = None,
+    y_sq: NDArray[np.float64] | None = None,
+) -> NDArray[np.float64]:
+    """Pairwise squared Euclidean distances for two validated row blocks.
+
+    Use the fast inner-product expansion for well-separated points. For
+    close pairs roundoff can swamp the result, so form differences directly.
+    Bound the size of the temporary arrays even for many duplicate rows.
+    """
+    if x_sq is None:
+        x_sq = np.einsum("ij,ij->i", X, X)
+    if y_sq is None:
+        y_sq = np.einsum("ij,ij->i", Y, Y)
+    distances = X @ Y.T
+    distances *= -2.0
+    distances += y_sq[None, :]
+    distances += x_sq[:, None]
+    # Cancellation costs roughly eps * (||x||² + ||y||²). Recompute when
+    # about half of the significant digits could have been lost.
+    tolerance = np.sqrt(np.finfo(float).eps)
+    rows_per_block = max(1, 2**18 // len(Y))
+    pairs_per_block = max(1, 2**18 // X.shape[1])
+    for start in range(0, len(X), rows_per_block):
+        block = distances[start : start + rows_per_block]
+        scale = x_sq[start : start + len(block), None] + y_sq[None, :]
+        rows, cols = np.nonzero(block <= tolerance * scale)
+        for offset in range(0, len(rows), pairs_per_block):
+            batch = slice(offset, offset + pairs_per_block)
+            i, j = rows[batch], cols[batch]
+            delta = X[start + i] - Y[j]
+            block[i, j] = np.einsum("ij,ij->i", delta, delta)
+    return distances

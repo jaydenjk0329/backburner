@@ -7,6 +7,7 @@ from collections.abc import Iterator
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
+from backburner._numerics import squared_distances
 from backburner.validation import (
     check_array,
     check_in_options,
@@ -53,10 +54,7 @@ def _distance_block(
         D = 1.0 - A @ B.T
         np.clip(D, 0.0, 2.0, out=D)
         return D
-    if B_sq is None:
-        B_sq = np.einsum("ij,ij->i", B, B)
-    D = np.einsum("ij,ij->i", A, A)[:, None] - 2.0 * (A @ B.T) + B_sq[None, :]
-    np.maximum(D, 0.0, out=D)
+    D = squared_distances(A, B, y_sq=B_sq)
     np.sqrt(D, out=D)
     return D
 
@@ -86,8 +84,8 @@ def pairwise_distances(
 
     ``"euclidean"`` uses the expansion
     :math:`\lVert x - y \rVert^2 = \lVert x \rVert^2 - 2 x^\top y
-    + \lVert y \rVert^2` (clipped at zero before the square root), which is
-    fast but can lose a few digits for nearly identical points.
+    + \lVert y \rVert^2` and recomputes nearly cancelling pairs from
+    coordinate differences.
     ``"cosine"`` is :math:`1 - x^\top y / (\lVert x \rVert \lVert y \rVert)`.
 
     Parameters

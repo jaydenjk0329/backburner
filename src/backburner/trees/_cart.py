@@ -28,6 +28,8 @@ from dataclasses import dataclass
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
+from backburner.validation import check_array
+
 __all__ = [
     "TREE_LEAF",
     "TREE_UNDEFINED",
@@ -126,6 +128,14 @@ def squared_error_cost(
     return np.maximum(cost, 0.0), weight
 
 
+def _checked_weights(values: ArrayLike, name: str) -> NDArray[np.float64]:
+    weights = check_array(values, name=name, ensure_2d=False)
+    if np.any(weights < 0) or not np.any(weights > 0):
+        raise ValueError(f"{name} must be non-negative with a positive sum.")
+    # Scaling leaves probabilities and weighted means unchanged.
+    return weights / weights.max()
+
+
 def gini_impurity(class_weights: ArrayLike) -> float:
     r"""Gini impurity :math:`1 - \sum_k p_k^2` of a vector of class counts.
 
@@ -139,7 +149,7 @@ def gini_impurity(class_weights: ArrayLike) -> float:
     float
         Impurity in ``[0, 1 - 1/n_classes]``.
     """
-    cost, weight = gini_cost(np.asarray(class_weights, dtype=np.float64))
+    cost, weight = gini_cost(_checked_weights(class_weights, "class_weights"))
     return float(cost / weight)
 
 
@@ -156,7 +166,7 @@ def entropy_impurity(class_weights: ArrayLike) -> float:
     float
         Impurity in ``[0, log2(n_classes)]``.
     """
-    cost, weight = entropy_cost(np.asarray(class_weights, dtype=np.float64))
+    cost, weight = entropy_cost(_checked_weights(class_weights, "class_weights"))
     return float(cost / weight)
 
 
@@ -175,11 +185,15 @@ def variance_impurity(y: ArrayLike, sample_weight: ArrayLike | None = None) -> f
     float
         The mean squared error of predicting the weighted mean of ``y``.
     """
-    y_arr = np.asarray(y, dtype=np.float64)
-    w = np.ones_like(y_arr) if sample_weight is None else np.asarray(sample_weight)
-    stats = np.array([w.sum(), (w * y_arr).sum(), (w * y_arr * y_arr).sum()])
-    cost, weight = squared_error_cost(stats)
-    return float(cost / weight)
+    y_arr = check_array(y, name="y", ensure_2d=False)
+    w = None
+    if sample_weight is not None:
+        w = _checked_weights(sample_weight, "sample_weight")
+        if w.shape != y_arr.shape:
+            raise ValueError("sample_weight must contain one weight per target.")
+    # Center first to avoid cancellation in E[y²] - E[y]².
+    centered = y_arr - np.average(y_arr, weights=w)
+    return float(np.average(centered**2, weights=w))
 
 
 @dataclass
